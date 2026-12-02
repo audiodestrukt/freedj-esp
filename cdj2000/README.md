@@ -35,19 +35,21 @@ main CPU is an SH7724, also SH-4A; `main/board.h` holds what differs:
 | Ethernet | 0xFEF00000, LMON 0 = link | 0xA4600000 (the SH7724's), LMON 1 = link |
 | USB stick | 0xFE400000 | 0xA4D90000 (the second of two blocks) |
 | Panel frame | 24 bytes | 32 bytes, the same sync and checksum |
-| DSP | C6727: our program | C6747: not ported, a silent sink at 44.1 kHz (`main/dsp_null.cpp`) |
+| DSP | C6727: our program (`dsp/audio.s`), booted through a 64 KB window, audio by the dMAX | C6747: our program (`dsp/audio_c6747.s`), booted through the host port's registers on area 6 (0x18000000), audio by the EDMA3 ([docs/audio.md](docs/audio.md)) |
 | Screen | the Blackfin: our program, 480×234 RGB555 | the SH7724's own LCDC: the main board draws the same screen (`common/deck_draw.c`) at 800×480 RGB565, fonts baked 1.7× ([docs/screen_xdj1000mk2.png](docs/screen_xdj1000mk2.png)) |
 
 `make test BOARD=xdj1000mk2` (2026-11-24): the panel (PLAY, CUE, MASTER
 TEMPO, jog, select knob, tempo slider), Link beside a played XDJ, the USB
 stick, the deck's beat packets at +0 and +1.25 %, NFS, freedj-3000's
 client and the screen (drawn, scrolling while playing, still when paused)
-all pass. ⚠ The tempo slider is read against mid travel because the
-emulator gives the XDJ no centre reference; the lever can only be checked
-at FWD there; the LCDC is set only as far as the emulator reads it (a
-panel's clock, pins and timings are to set on a deck). Next: the C6747's
-audio. Nothing has
-run on a real XDJ.
+all pass. Since 2026-12-02 the XDJ has sound too: `test_audio.py` passes
+on it (the DAC fed 44 100 frames a second, the track's own samples bit for
+bit, pause, resume, the tempo slider, CUE). ⚠ The tempo slider is read
+against mid travel because the emulator gives the XDJ no centre reference;
+the lever can only be checked at FWD there; the LCDC and the McASP are set
+only as far as the emulator reads them (a panel's clock, pins and timings,
+the DAC's bit clock and frame are to set on a deck). Nothing has run on a
+real XDJ.
 
 ## Build and run
 

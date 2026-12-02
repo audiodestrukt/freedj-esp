@@ -11,7 +11,7 @@ beats close up to 493.8 ms and the pitch field says +1.25 %.
 import os, re, select, shutil, socket, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fatimage import make_image, anlz
-from test_link import QEMU, Segment, OUR_MAC, MAGIC, MACHINE, IMAGE
+from test_link import QEMU, Segment, OUR_MAC, MAGIC, MACHINE, IMAGE, dsp_idle_env
 
 
 def track():
@@ -32,8 +32,7 @@ def main(image):
     make_image(stick, {path: data, "/PIONEER/USBANLZ/P001/00000001/ANLZ0000.DAT": anlz(path, 120.0, beats=200)})
     seg = Segment()
     keys = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); keys.bind(("127.0.0.1", 0)); kport = keys.getsockname()[1]; keys.close()
-    env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_PANEL_KEYSOCK=str(kport),
-               CDJ_C6727_IDLE=open("build/dsp.idle").read().strip() + ":0:0xffffffff:4")
+    env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_PANEL_KEYSOCK=str(kport), **dsp_idle_env())
     p = subprocess.Popen([QEMU, "-M", MACHINE, "-kernel", image, "-display", "none", "-monitor", "none",
                           "-serial", "stdio", "-serial", "null", "-audio", "none",
                           "-netdev", f"socket,id=djlink,mcast={seg.group}:{seg.port},localaddr=127.0.0.1",

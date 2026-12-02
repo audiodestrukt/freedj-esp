@@ -16,7 +16,16 @@ every frame in it must be the WAV's, in order.
 import math, os, re, socket, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fatimage import make_image, anlz
-from test_link import QEMU, MACHINE, IMAGE
+from test_link import QEMU, MACHINE, IMAGE, BOARD
+
+# The CDJ-2000 (C6727) or the XDJ-1000MK2 (C6747): its DSP program's idle loop,
+# and where the ping-pong buffer the DAC is fed from sits.  The CDJ-2000's is
+# read live through the host-port window; the XDJ's host port has no window
+# (address and data registers), so its DSP RAM is read from the emulator's
+# dump at exit (CDJ_HPI_DUMP), with the deck playing.
+XDJ = BOARD == "xdj1000mk2"
+IDLE_FILE, IDLE_ENV = ("build/dsp_c6747.idle", "CDJ_C6747_IDLE") if XDJ else ("build/dsp.idle", "CDJ_C6727_IDLE")
+PP_DSP, L2_BASE = 0x11806000, 0x11800000
 
 AUDIO = "/Contents/Tones/440 and 660.wav"
 SECONDS = 45
@@ -63,10 +72,12 @@ def main(image):
     os.makedirs("build", exist_ok=True)
     stick = "build/test_audio_stick.img"
     make_image(stick, {AUDIO: wav, "/PIONEER/USBANLZ/P001/00000001/ANLZ0000.DAT": anlz(AUDIO, 120.0)}, size_mb=32)
-    idle = open("build/dsp.idle").read().strip()
+    idle = open(IDLE_FILE).read().strip()
+    dump = os.path.abspath(f"build/test_audio_dump_{os.getpid()}")
+    os.makedirs(dump, exist_ok=True)
     keys = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); keys.bind(("127.0.0.1", 0)); kport = keys.getsockname()[1]; keys.close()
     mon = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"cdj2000-test-{os.getpid()}.mon")
-    env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_C6727_IDLE=f"{idle}:0:0xffffffff:4", CDJ_PANEL_KEYSOCK=str(kport))
+    env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_PANEL_KEYSOCK=str(kport), CDJ_HPI_DUMP=dump, CDJ_REPORT="1", **{IDLE_ENV: f"{idle}:0:0xffffffff:4"})
     p = subprocess.Popen([QEMU, "-M", MACHINE, "-kernel", image, "-display", "none", "-monitor", f"unix:{mon},server,nowait",
                           "-serial", "stdio", "-serial", "null", "-audio", "none",
                           "-drive", f"if=none,id=usbstk,file={stick},format=raw,snapshot=on",
@@ -112,21 +123,23 @@ def main(image):
             check("and the track moves 5 s in 5 s", abs((p1 - p0) - 5000) < 60, f"{p1 - p0} ms")
         else:
             check("two DSP reports while playing", False, str(r))
-        # The ping-pong buffer: 2 halves of 16 frames, words (sample << 16), left then right.
         lookup = {f: i for i, f in enumerate(frames)}
         assert len(lookup) == len(frames), "frames not distinct"
-        now_ms = r[-1][1] if r else 0
-        ok, where = True, []
-        for half in (0, 1):
-            w = m.words(0x0C0C6000 + 0x80 * half, 32)
-            got = [((w[2 * k] >> 16) - ((w[2 * k] >> 31) << 16), (w[2 * k + 1] >> 16) - ((w[2 * k + 1] >> 31) << 16)) for k in range(16)]
-            lo = [v & 0xFFFF for v in w]
-            i0 = lookup.get(got[0])
-            ok &= i0 is not None and got == frames[i0:i0 + 16] and not any(lo)
-            where.append(i0)
-        check("the buffer the DAC is fed from holds the WAV's frames, in order, exactly", ok, f"halves from frames {where}")
-        at_ms = min(i for i in where if i is not None) * 1000 / 44100 if all(i is not None for i in where) else -1
-        check("from where the track is now (within the reports' 5 s)", 0 <= at_ms - now_ms <= 5500, f"buffer at {at_ms:.0f} ms, last report {now_ms} ms")
+        def buffer_check(w, now_ms):
+            # The ping-pong buffer: 2 halves of 16 frames, words (sample << 16), left then right.
+            ok, where = True, []
+            for half in (0, 1):
+                hw = w[32 * half:32 * half + 32]
+                got = [((hw[2 * k] >> 16) - ((hw[2 * k] >> 31) << 16), (hw[2 * k + 1] >> 16) - ((hw[2 * k + 1] >> 31) << 16)) for k in range(16)]
+                lo = [v & 0xFFFF for v in hw]
+                i0 = lookup.get(got[0])
+                ok &= i0 is not None and got == frames[i0:i0 + 16] and not any(lo)
+                where.append(i0)
+            check("the buffer the DAC is fed from holds the WAV's frames, in order, exactly", ok, f"halves from frames {where}")
+            at_ms = min(i for i in where if i is not None) * 1000 / 44100 if all(i is not None for i in where) else -1
+            check("from where the track is now (within the reports' 5 s)", 0 <= at_ms - now_ms <= 5500, f"buffer at {at_ms:.0f} ms, last report {now_ms} ms")
+        if not XDJ:
+            buffer_check(m.words(0x0C0C6000, 64), r[-1][1] if r else 0)
         key("0x10:0x01:200")
         check("PLAY again pauses", wait_for(r"deck: pause at \d+ ms", 5) is not None)
         start = len(out[0])
@@ -134,8 +147,9 @@ def main(image):
         r = reports(start)
         held = len(r) >= 2 and r[-1][1] == r[-2][1]
         check("paused, the position holds", held, str(r[-2:]))
-        silent = all(v == 0 for v in m.words(0x0C0C6000, 64))
-        check("and the DAC gets silence (the ring runs dry)", silent)
+        if not XDJ:
+            silent = all(v == 0 for v in m.words(0x0C0C6000, 64))
+            check("and the DAC gets silence (the ring runs dry)", silent)
         check("the DAC is still clocked while paused", len(r) >= 2 and r[-1][0] > r[-2][0])
         key("0x10:0x01:200")
         check("PLAY again resumes where it paused", wait_for(r"deck: play at %d ms" % r[-1][1], 5) is not None if r else False)
@@ -152,6 +166,22 @@ def main(image):
         pump(6)
         r = reports(start)
         check("and stays at 0 ms", bool(r) and r[-1][1] == 0, str(r[-1:]))
+        if XDJ:
+            # Playing again, then the emulator stopped and its DSP RAM dumped:
+            # what the DAC is fed must be the track, from where it is.
+            key("0x04:0x80:0:lvl")                   # the slider back to the middle: 0 %, nothing stretched
+            check("the tempo slider back at 0.00 %", wait_for(r"deck: [^\n]*[ +]0\.00 %", 8) is not None)
+            key("0x10:0x01:200")
+            check("PLAY from the cue plays", wait_for(r"deck: play at 0 ms", 5) is not None)
+            start = len(out[0])
+            pump(6)
+            r = reports(start)
+            m.s.send(b"quit\n")
+            p.wait(timeout=20)
+            out[0] += (p.stdout.read() or b"").decode(errors="replace")
+            l2 = open(os.path.join(dump, "l2.bin"), "rb").read()
+            off = PP_DSP - L2_BASE
+            buffer_check(list(struct.unpack("<64I", l2[off:off + 256])), r[-1][1] if r else 0)
         log = open("build/test_audio.qemu.log").read()
         check("no fault on either processor", "BL-masked" not in log and "fatal" not in out[0])
     finally:

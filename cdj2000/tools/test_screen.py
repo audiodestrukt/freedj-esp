@@ -15,7 +15,7 @@ playing and while paused, checked for what a deck's screen must do:
 import math, os, re, socket, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fatimage import make_image, anlz
-from test_link import QEMU, MACHINE, IMAGE
+from test_link import QEMU, MACHINE, IMAGE, dsp_idle_env
 
 # The screen's geometry (common/deck_draw.c's layouts): the CDJ-2000's display
 # processor at 480x255 (234 shown), the XDJ-1000MK2's LCDC at 800x480.
@@ -68,8 +68,7 @@ def main(image):
     mon = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"cdj2000-screen-{os.getpid()}.mon")
     env = dict(os.environ, CDJ_PANEL_KEYSOCK=str(kport))
     if MACHINE == "cdj2000":
-        env.update(CDJ_BF531_FLASH="build/gui.flash", CDJ_DSP_AUDIO="1",
-                   CDJ_C6727_IDLE=open("build/dsp.idle").read().strip() + ":0:0xffffffff:4")
+        env.update(CDJ_BF531_FLASH="build/gui.flash", CDJ_DSP_AUDIO="1", **dsp_idle_env())
     p = subprocess.Popen([QEMU, "-M", MACHINE, "-kernel", image, "-display", "none", "-monitor", f"unix:{mon},server,nowait",
                           "-serial", "stdio", "-serial", "null", "-audio", "none",
                           "-drive", f"if=none,id=usbstk,file={stick},format=raw,snapshot=on",

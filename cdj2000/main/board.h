@@ -15,7 +15,7 @@
 #define BOARD_ETH_LMON_LOW  0               /* PSR.LMON reads 1 with a cable in */
 #define BOARD_USB_BASE      0xA4D90000u     /* the second USB block: the stick port */
 #define BOARD_PANEL_FRAME   32              /* the panel CPU's frame, sync 0x8F last */
-#define BOARD_HAS_DSP       0               /* a C6747: our DSP program is the C6727's, not ported yet */
+#define BOARD_HAS_DSP       1               /* a C6747: dsp/audio_c6747.s, booted through its host port */
 #define BOARD_HAS_BLACKFIN  0               /* the SH7724 drives the LCD itself (its LCDC) */
 /* The tempo slider: bytes 4-5 against mid travel.  ⚠ The emulator's XDJ
  * model fills no centre reference in bytes 6-7 (its CDJ-2000 model does);

@@ -14,7 +14,7 @@ CDJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(CDJ, "tools"))
 from fatimage import make_image, anlz
 from pdbimage import export_pdb
-from test_link import QEMU
+from test_link import QEMU, dsp_idle_env
 
 here = os.path.join(CDJ, "build")
 sr, secs = 44100, 60
@@ -34,9 +34,8 @@ make_image(stick, {audio: wav, where: anlz(audio, 120.0, beats=120),
 # drag the jog) and our screen over VNC, as tools/demo.py does.
 show = "--app" in sys.argv[1:]
 EMU = os.path.expanduser(os.environ.get("CDJ_NXS2", "~/sandbox/cdj-nxs2"))
-env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_PANEL_KEYSOCK="47123",
-           CDJ_C6727_IDLE=open(os.path.join(CDJ, "build/dsp.idle")).read().strip() + ":0:0xffffffff:4")
-# BOARD=xdj1000mk2: that image on its machine (silent: its DSP is not ported).
+env = dict(os.environ, CDJ_DSP_AUDIO="1", CDJ_PANEL_KEYSOCK="47123", **dsp_idle_env(CDJ, os.environ.get("BOARD", "cdj2000")))
+# BOARD=xdj1000mk2: that image on its machine.
 BOARD = os.environ.get("BOARD", "cdj2000")
 IMAGE = os.path.join(CDJ, "build/main.bin" if BOARD == "cdj2000" else f"build-{BOARD}/main.bin")
 cmd = [QEMU, "-M", BOARD, "-kernel", IMAGE, "-monitor", "none",

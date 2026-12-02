@@ -42,6 +42,40 @@ tools. Its interrupt vectors are first (ISTP), reset jumps to `_start`.
   which serialiser goes to the DAC) is not known yet. That is the first thing
   to settle on a real deck.
 
+## The XDJ-1000MK2: a C6747 (dsp/audio_c6747.s, main/dsp_c6747.cpp)
+
+The same job on different parts, as cdj-nxs2-qemu's board model
+(`dsp_c6747.c`, `dsp_edma3.c`) and TI's manuals (SPRUFL8 the UHPI, SPRUGP9
+the EDMA3, SPRUFM1 the McASP) have them:
+
+- **The host port** is on the SH7724's area 6 (0x18000000, 0xB8000000
+  uncached): four registers 256 KB apart, HPIC, HPIA, HPID with HPIA moving
+  on by 4, HPID with it held. No window: every access sets HPIA first. A
+  write to HPIC carries its half-word twice (the bus is 16 bits).
+- **Boot:** our program into L2 at 0x11802000, its entry in the boot word
+  at 0x11800000, then DSPINT in HPIC. It writes `FDJ1` into its control
+  block (0x11807F00) once running.
+- **Memory:** the ping-pong buffer at 0x11806000, the control block at
+  0x11807F00 (as on the C6727), the ring of 4096 frames at 0x11808000.
+- **The EDMA3** moves the ping-pong buffer to McASP1's data port
+  (0x01D06000) on channel 3, McASP1's transmit event, one word per event:
+  PaRAM set 3 plays a half and links to set 65 (half 1), which links to 64
+  (half 0), which links to 65. Each half raises TCC 3 (IPR bit 3); halves
+  finish in order, half 0 first, so the program counts them to know which
+  one is free, refills it from the ring and clears the bit in ICR. INT8 (the
+  EDMA's completion interrupt in the emulator; on the chip it is routed
+  through the interrupt selector) is on with a handler that only returns.
+- ⚠ As on the C6727, **McASP1 is only released (XGBLCTL), not set up**, and
+  the SH7724's bus controller isn't set for area 6's timings: both are for a
+  real deck.
+- `CDJ_C6747_IDLE=<loop>:0:0xffffffff:4` (the build writes the loop's
+  address to `build/dsp_c6747.idle`) lets the emulator skip our wait;
+  `tools/test_link.py`'s `dsp_idle_env()` picks the right one per board.
+- `tools/test_audio.py` runs on both (`BOARD=xdj1000mk2`). The XDJ's DSP RAM
+  can't be read through a window, so the test reads it from the emulator's
+  dump at exit (`CDJ_HPI_DUMP`, `CDJ_REPORT=1`) with the deck playing at
+  0 %: the buffer must hold the WAV's frames exactly.
+
 ## The player (main/player.cpp)
 
 A stand-in until freedj-esp's engine is brought over: the first 16-bit 44.1

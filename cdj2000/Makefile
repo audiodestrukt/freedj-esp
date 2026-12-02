@@ -34,7 +34,7 @@ B       := build-xdj1000mk2
 ARCH    += -DBOARD_XDJ1000MK2
 CFLAGS  += -DBOARD_XDJ1000MK2
 CXXFLAGS += -DBOARD_XDJ1000MK2
-BOARD_OBJS := $(B)/dsp_null.o $(B)/screen_lcdc.o $(B)/deck_draw.o
+BOARD_OBJS := $(B)/dsp_c6747.o $(B)/dsp_blob.o $(B)/screen_lcdc.o $(B)/deck_draw.o
 LINK_ORG := 0xA8000000
 LINK_ENT := 0xA8000800
 LINK_LEN := 256M
@@ -66,8 +66,19 @@ build/dsp.bin: dsp/audio.s | build
 	  tic6x-elf-ld -EL -Ttext 0x10002000 -e _start build/dsp_audio.o -o build/dsp.elf && \
 	  tic6x-elf-objcopy -O binary build/dsp.elf build/dsp.bin && \
 	  tic6x-elf-nm build/dsp.elf | awk '\$$3 == \"loop\" { print \"0x\" \$$1 }' > build/dsp.idle"
-$(B)/dsp_blob.o: main/dsp_blob.S build/dsp.bin | $(B)
-	$(DOCKER) $(CROSS)gcc $(CFLAGS) -c $< -o $@
+# The XDJ-1000MK2's C6747 program, at its L2 load address.
+build/dsp_c6747.bin: dsp/audio_c6747.s | build
+	$(C6X) sh -c "tic6x-elf-as -mlittle-endian -march=c674x dsp/audio_c6747.s -o build/dsp_c6747.o && \
+	  tic6x-elf-ld -EL -Ttext 0x11802000 -e _start build/dsp_c6747.o -o build/dsp_c6747.elf && \
+	  tic6x-elf-objcopy -O binary build/dsp_c6747.elf build/dsp_c6747.bin && \
+	  tic6x-elf-nm build/dsp_c6747.elf | awk '\$$3 == \"loop\" { print \"0x\" \$$1 }' > build/dsp_c6747.idle"
+ifeq ($(BOARD),cdj2000)
+DSP_BIN := build/dsp.bin
+else
+DSP_BIN := build/dsp_c6747.bin
+endif
+$(B)/dsp_blob.o: main/dsp_blob.S $(DSP_BIN) | $(B)
+	$(DOCKER) $(CROSS)gcc $(CFLAGS) -DDSP_BIN='"$(DSP_BIN)"' -c $< -o $@
 # The display processor's program (gui/, GNU GCC for the Blackfin, from
 # tools/Dockerfile.bfin) and its flash: an LDR stream and the boot splash.
 BFIN_IMG ?= freedj-bfin-gcc
@@ -127,8 +138,8 @@ image:
 emu: $(B)/main.bin build/gui.flash
 	tools/run_emu.sh $(B)/main.bin
 
-# The CDJ-2000 runs every test; the XDJ-1000MK2 those that need no DSP or
-# Blackfin program (its audio and screen are not ported yet).
+# The CDJ-2000 runs every test; the XDJ-1000MK2 all but the Blackfin's splash
+# (it has no display processor: the main board draws its screen).
 ifeq ($(BOARD),cdj2000)
 test: $(B)/main.bin build/gui.flash
 	python3 tools/test_splash.py $(B)/main.bin
@@ -143,6 +154,7 @@ test: $(B)/main.bin build/gui.flash
 else
 test: $(B)/main.bin
 	BOARD=$(BOARD) python3 tools/test_panel.py $(B)/main.bin
+	BOARD=$(BOARD) python3 tools/test_audio.py $(B)/main.bin
 	BOARD=$(BOARD) python3 tools/test_link.py $(B)/main.bin
 	BOARD=$(BOARD) python3 tools/test_usb.py $(B)/main.bin
 	BOARD=$(BOARD) python3 tools/test_deck_link.py $(B)/main.bin
