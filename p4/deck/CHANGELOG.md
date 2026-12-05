@@ -11,6 +11,18 @@ playing (see the README's *Audio health* section). Unless noted, it's
 the panel**, so they read high. From 2026-10-31 on, "screen fps" counts
 frames LVGL actually rendered and flushed.
 
+## 2026-12-05: Fast boot: the library scan in the background, rekordbox list cached
+
+- The deck screen no longer waits for the card scan. Loose files are listed at once; the
+  rekordbox tracks come from `/.freedj/rekordbox.cache` (one line per track: BPM, audio path,
+  ANLZ path), keyed by `PIONEER/rekordbox/export.pdb`'s size and mtime, and rebuilt by a
+  background task on core 0 when the key changes.
+- The walk uses `d_type` (no `stat()` per file) and skips PIONEER, CDJMODS, System Volume
+  Information, and Contents when there's a rekordbox export.
+- Freenove S3, 225 tracks: deck screen up at 0.76 s on the first boot (was 13.4 s; the
+  background scan then takes 9.3 s and writes a 30.8 KB cache), 2.47 s with the cache (225
+  tracks in 0.09 s, the first track loaded).
+
 ## 2026-12-05: Freenove ESP32-S3 Display 2.8" (FNK0104AB): a third target
 
 - `build_s3fnk` (`sdkconfig.defaults.s3fnk`): the same deck, UI (`CONFIG_FREEDJ_SCREEN_28`) and

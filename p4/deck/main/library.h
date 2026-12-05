@@ -34,7 +34,9 @@ private:
 };
 using Ptr = std::shared_ptr<const Snapshot>;
 
-// Scan the SD card now (fast) and publish.
+// The SD card: its loose files now (fast; rekordbox, CDJMODS and system folders skipped), then
+// its rekordbox export if it has one: from the card's cache (/.freedj/rekordbox.cache) when
+// export.pdb hasn't changed, else read in the background and cached.
 void begin(const char* sdRoot);
 // A stick was mounted: read its rekordbox analysis in the background, then
 // publish SD + USB.

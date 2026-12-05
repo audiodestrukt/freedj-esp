@@ -127,39 +127,160 @@ static bool playable(const char* name)
     return dot && (!strcasecmp(dot, ".wav") || !strcasecmp(dot, ".mp3"));
 }
 
-static void walk(const std::string& dir, int depth, int maxDepth, std::vector<std::string>& out)
+// Top-level folders that hold no loose tracks worth listing: rekordbox's own (its tracks come
+// from the analysis instead, with their grids), the CDJ firmware/mods folder, Windows'.
+static bool skipDir(int depth, const char* name, bool rekordbox)
+{
+    if (depth) return false;
+    if (!strcmp(name, "PIONEER") || !strcmp(name, "CDJMODS") || !strcmp(name, "System Volume Information"))
+        return true;
+    return rekordbox && !strcmp(name, "Contents");
+}
+
+// d_type from FATFS's readdir: no stat() per entry (each one walks the path again).
+static void walk(const std::string& dir, int depth, int maxDepth, bool rekordbox, std::vector<std::string>& out)
 {
     DIR* d = opendir(dir.c_str());
     if (!d) return;
     while (struct dirent* e = readdir(d)) {
         if (e->d_name[0] == '.') continue;
-        std::string path = dir + "/" + e->d_name;
-        struct stat st;
-        if (stat(path.c_str(), &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) { if (depth < maxDepth) walk(path, depth + 1, maxDepth, out); }
-        else if (playable(e->d_name)) out.push_back(path);
+        if (e->d_type == DT_DIR) {
+            if (depth < maxDepth && !skipDir(depth, e->d_name, rekordbox))
+                walk(dir + "/" + e->d_name, depth + 1, maxDepth, rekordbox, out);
+        } else if (playable(e->d_name)) {
+            out.push_back(dir + "/" + e->d_name);
+        }
     }
     closedir(d);
+}
+
+static char s_sdRoot[16];
+static Ptr s_sdLoose;                   // SD files outside the rekordbox export
+static std::atomic<bool> s_usbOn{false};
+
+static std::string listName(const char* audio, float bpm)
+{
+    const char* slash = strrchr(audio, '/');
+    char name[160];
+    snprintf(name, sizeof name, "%6.2f  %s", bpm, slash ? slash + 1 : audio);
+    return name;
+}
+
+// The SD list = the card's rekordbox tracks (grid BPM, sorted) + its loose files.
+static void publishSd(Builder& rb)
+{
+    rb.sortFrom(0);
+    Ptr loose;
+    {
+        std::lock_guard<std::mutex> l(s_mu);
+        loose = s_sdLoose;
+    }
+    if (loose) rb.append(*loose);
+    Ptr snap = rb.finish();
+    {
+        std::lock_guard<std::mutex> l(s_mu);
+        s_sd = snap;
+    }
+    if (!s_usbOn) publish(snap);
+}
+
+// rekordbox on the card: reading every ANLZ file takes ~10 s for ~200 tracks, so the result is
+// cached on the card, keyed by export.pdb's size and time (rekordbox rewrites it on every export).
+static bool sdKey(char* key, size_t n)
+{
+    char p[64];
+    snprintf(p, sizeof p, "%s/PIONEER/rekordbox/export.pdb", s_sdRoot);
+    struct stat st;
+    if (stat(p, &st) != 0) return false;
+    snprintf(key, n, "freedj-rb1 %ld %lld", (long)st.st_size, (long long)st.st_mtime);
+    return true;
+}
+
+static std::string cachePath() { return std::string(s_sdRoot) + "/.freedj/rekordbox.cache"; }
+
+static bool loadCache(const char* key)
+{
+    FILE* f = fopen(cachePath().c_str(), "r");
+    if (!f) return false;
+    static char line[700];
+    bool ok = fgets(line, sizeof line, f) && !strncmp(line, key, strlen(key)) && line[strlen(key)] == '\n';
+    Builder b;
+    while (ok && fgets(line, sizeof line, f)) {        // bpm \t audio \t anlz
+        char* t1 = strchr(line, '\t');
+        char* t2 = t1 ? strchr(t1 + 1, '\t') : nullptr;
+        if (!t2) { ok = false; break; }
+        *t1 = *t2 = 0;
+        line[strcspn(t2 + 1, "\n") + (t2 + 1 - line)] = 0;
+        const float bpm = strtof(line, nullptr);
+        b.add(t1 + 1, t2 + 1, listName(t1 + 1, bpm).c_str(), bpm);
+    }
+    fclose(f);
+    if (!ok || !b.size()) return false;
+    const int n = (int)b.size();
+    publishSd(b);
+    ESP_LOGI(TAG, "SD: %d rekordbox track(s) from the cache", n);
+    return true;
+}
+
+static void sdScanTask(void*)
+{
+    const int64_t t0 = esp_timer_get_time();
+    Builder b;
+    std::string out;
+    rekordbox::scan(s_sdRoot, [&](const char* audio, const char* anlz, float bpm) {
+        if (!playable(audio)) return true;
+        b.add(audio, anlz, listName(audio, bpm).c_str(), bpm);
+        char head[16];
+        snprintf(head, sizeof head, "%.2f\t", bpm);
+        out += head; out += audio; out += '\t'; out += anlz; out += '\n';
+        return true;
+    });
+    const int n = (int)b.size();
+    publishSd(b);
+    ESP_LOGI(TAG, "SD: %d rekordbox track(s) scanned in %.1f s", n, (esp_timer_get_time() - t0) / 1e6);
+    char key[64];
+    if (n && sdKey(key, sizeof key)) {
+        mkdir((std::string(s_sdRoot) + "/.freedj").c_str(), 0777);
+        if (FILE* f = fopen(cachePath().c_str(), "w")) {
+            fprintf(f, "%s\n", key);
+            fwrite(out.data(), 1, out.size(), f);
+            fclose(f);
+            ESP_LOGI(TAG, "SD: cache written (%u bytes)", (unsigned)out.size());
+        }
+    }
+    vTaskDelete(nullptr);
 }
 
 void begin(const char* sdRoot)
 {
     s_scanDone = xSemaphoreCreateBinary();
+    const int64_t t0 = esp_timer_get_time();
     std::vector<std::string> sd;
-    if (sdRoot) walk(sdRoot, 0, 4, sd);
+    char key[64];
+    bool rekordbox = false;
+    if (sdRoot) {
+        strlcpy(s_sdRoot, sdRoot, sizeof s_sdRoot);
+        rekordbox = sdKey(key, sizeof key);
+        walk(sdRoot, 0, 4, rekordbox, sd);
+    }
     std::sort(sd.begin(), sd.end());
     Builder b;
     for (auto& p : sd) {
         const size_t slash = p.find('/', 1);   // strip the mount ("/sdcard/")
         b.add(p.c_str(), "", slash == std::string::npos ? p.c_str() : p.c_str() + slash + 1, 0);
     }
-    Ptr snap = b.finish();
+    Ptr loose = b.finish();
     {
         std::lock_guard<std::mutex> l(s_mu);
-        s_sd = snap;
+        s_sdLoose = s_sd = loose;
     }
-    publish(snap);
-    ESP_LOGI(TAG, "SD: %d playable track(s)", snap->size());
+    publish(loose);
+    ESP_LOGI(TAG, "SD: %d loose track(s) in %.2f s%s", loose->size(), (esp_timer_get_time() - t0) / 1e6,
+             rekordbox ? ", plus a rekordbox export" : "");
+    if (rekordbox && !loadCache(key)) {
+        ESP_LOGI(TAG, "SD: no current cache, reading the rekordbox analysis in the background");
+        xTaskCreatePinnedToCore(sdScanTask, "sdscan", 8192, nullptr, 2, nullptr, 0);
+    }
 }
 
 // Reads every rekordbox ANLZ file on the stick, at low priority on core 0,
@@ -202,6 +323,7 @@ static void scanTask(void*)
 void scanUsb(const char* usbRoot)
 {
     if (s_scanning) return;
+    s_usbOn = true;
     strlcpy(s_usbRoot, usbRoot, sizeof s_usbRoot);
     s_cancel = false;
     s_found = 0;
@@ -212,6 +334,7 @@ void scanUsb(const char* usbRoot)
 
 void dropUsb()
 {
+    s_usbOn = false;
     if (s_scanning) {
         s_cancel = true;
         xSemaphoreTake(s_scanDone, pdMS_TO_TICKS(5000));
