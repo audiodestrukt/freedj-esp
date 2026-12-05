@@ -57,3 +57,32 @@ def socket():
 def free_inward():
     """Clear run from the wall's inside, along the socket's axis, to the screen board's end."""
     return (M.W - M.WALL) - (M.SCREEN_X + M.LCD_PCB_DX + M.LCD_PCB[0] / 2)
+
+def sd_x():
+    """The card's centre across the deck (world x)."""
+    hole = M.SCREEN_X + M.LCD_HOLES_DX + M.SD_FROM_HOLE * M.LCD_HOLES[0] / 2
+    return hole - M.SD_FROM_HOLE * M.SD_ALONG
+
+def sd_slot():
+    """The opening in the back wall for the microSD, in the card's plane (the screen's tilt on
+    the angled deck): from the board's rear edge out through the wall, chamfered outside."""
+    w, h = M.SD_SLOT_WH
+    z = M.GLASS_Z - M.STACK - M.LCD_PCB[2] - M.SD_BELOW            # card centre, face frame
+    y0 = M.SCREEN_V + M.LCD_PCB[1] / 2 - 1.0                        # just inside the board's rear edge
+    F = M.face_loc() * Pos(sd_x() - M.W / 2, y0, z)
+    slot = F * Box(w, 40.0, h, align=(Align.CENTER, Align.MIN, Align.CENTER))
+    # fingernail chamfer: the opening grows SD_CHAMFER all round at the wall's outer face
+    ch = SD_CHAMFER
+    face = Plane(origin=(sd_x(), M.D + 0.01, sd_z_at_wall()), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
+    return slot.fuse(extrude(face * Rectangle(w + 2 * ch, h + 2 * ch), ch, taper=45))
+
+SD_CHAMFER = 1.2
+
+def sd_z_at_wall():
+    """World z of the card's centre where its plane meets the back wall's outer face."""
+    w, h = M.SD_SLOT_WH
+    z = M.GLASS_Z - M.STACK - M.LCD_PCB[2] - M.SD_BELOW
+    p0 = (M.face_loc() * Pos(0, 0, z)).position
+    p1 = (M.face_loc() * Pos(0, 1, z)).position
+    t = (M.D - p0.Y) / (p1.Y - p0.Y)
+    return p0.Z + t * (p1.Z - p0.Z)
