@@ -127,7 +127,7 @@ MATES = {"seat": Pos(0, 0, 0)}
 if __name__ == "__main__":
     import trimesh
     import sys
-    parts = [("slider_knob_" + M.POT, slider_knob())]
+    parts = [(M.KNOB_NAME, slider_knob())]
     if "--knob" not in sys.argv:   # --knob: only the knob (build_all.py builds one per pot)
         parts = [("play_cap", button_cap("play")), ("cue_cap", button_cap("cue")), ("light_ring", light_ring()),
                  ("play_cap_plain", button_cap("play", plain=True)),

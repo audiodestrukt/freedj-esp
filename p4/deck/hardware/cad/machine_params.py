@@ -41,7 +41,7 @@ assert CONFIG in ("angled", "flat"), CONFIG
 # "a1s" (AI-Thinker ESP32-A1S Audio Kit, a1s_board.py): the compact deck, always with the
 # 2.8", an 80 mm platter and no USB-A stick slot or RCA jacks (the A1S has its own jacks),
 # or "none" (noboard.py): the compact deck around the cyd screen, whose own ESP32 runs it;
-# the AS5600 hangs from the shell (encoder_mount.py) and a USB-C panel socket is in the rear wall.
+# the AS5600 snaps into a cage under the jog (shell.enc_cage) and a USB-C panel socket is in the right wall.
 BOARD = os.environ.get("FREEDJ_BOARD", "p4")
 assert BOARD in ("p4", "a1s", "none"), BOARD
 NOBOARD = BOARD == "none"
@@ -227,7 +227,7 @@ PLAIN_D = RING_D             # in the RING_D + 0.4 hole
 PLAIN_FLANGE = (SKIRT_D, 1.2)   # as wide as fits: the buttons are 24 apart
 PLATTER = os.environ.get("FREEDJ_PLATTER", "knurled")  # assembly: "knurled" (jog.py) or "pioneer" (pioneer_platter.py)
 assert PLATTER in ("knurled", "pioneer"), PLATTER
-BUTTONS = os.environ.get("FREEDJ_BUTTONS", "lit")   # "lit", "plain" or "panel"
+BUTTONS = os.environ.get("FREEDJ_BUTTONS", "panel" if NOBOARD else "lit")   # "lit", "plain" or "panel" (the cyd decks' default)
 assert BUTTONS in ("lit", "plain", "panel"), BUTTONS
 # Panel-mount buttons (FREEDJ_BUTTONS=panel): bought 16 mm panel-hole momentary pushbuttons
 # (0.75" across the top), held by their own nut under the top. Their bodies take the control
@@ -240,9 +240,9 @@ PANEL_BEZEL = (0.75 * 25.4, 2.5)   # 19.05 dia (listing), height above the top (
 PANEL_BODY = (16.0, 22.0)          # dia, depth below the top's underside (incl. lugs)
 PANEL_NUT = (22.0, 3.0)            # across the corners, thickness
 PANEL_MAX_T = None                 # the button's max panel thickness, if under TOP_T: the top is thinned to it locally from below
-SHELL_NAME = "shell_panel" if PANEL else "shell"   # only the shell (and the assembly) differ
+SHELL_NAME = "shell_panel" if PANEL and not NOBOARD else "shell"   # only the shell (and the assembly) differ; cyd: panel is the default
 # assembly file stem in build/<variant>/: deck.glb, or deck_panel / deck_plain / deck_pioneer ...
-NAME = "deck" + ("" if BUTTONS == "lit" else "_" + BUTTONS) + ("" if PLATTER == "knurled" else "_pioneer")
+NAME = "deck" + ("" if BUTTONS == ("panel" if NOBOARD else "lit") else "_" + BUTTONS) + ("" if PLATTER == "knurled" else "_pioneer")
 _BX = 17.5 if PANEL else 16.0   # panel: 1.5 mm right, so PLAY's body clears the front-left corner post
 PLAY_C = (_BX, 16.0)
 CUE_C = (_BX, 40.0)          # ~4 mm clear of the jog well
@@ -282,24 +282,31 @@ else:
 # Pads under the top: frame top at H - TOP_T - POT_PAD. The SC6080 hangs lower so its
 # lever's 5 mm foot stays 0.2 under the top plate (on 3 mm pads it rose 2 mm into the plate and
 # caught the slot ends; a longer slot would bring them within 0.8 of the countersinks).
-POT_PAD = max(3.0, LEVER_BASE[1] + 0.2)                  # 3.0 PTA, 5.2 SC6080
+# Flush (the cyd decks): no pads, the frame's top straight against the top's underside, the
+# M2s through the top only (M2 x 6). The lever's foot then rises into the plate, so the slot
+# is as long as the foot's travel; the knob is taller with a deeper socket for the longer lever.
+POT_FLUSH = NOBOARD
+POT_PAD = 0.0 if POT_FLUSH else max(3.0, LEVER_BASE[1] + 0.2)   # 3.0 PTA, 5.2 SC6080, 0 flush
 # M2 countersunk screws go through the top and the pad (TOP_T + POT_PAD) into the frame:
 # M2 x 8 on the PTA (1.0 into the frame), M2 x 10 on the SC6080 (0.8; x 12 gives 2.8 if its tapped holes are that deep)
 # The pads stop 0.5 short of the lever's foot at the end of its travel
 POT_PAD_L = 2 * (POT_HOLES / 2 - (POT_TRAVEL / 2 + max(LEVER[1], LEVER_BASE[0]) / 2 + 0.5))
 SLOT_W = 2.6
-SLOT_L = POT_TRAVEL + LEVER[1] + 0.6                    # 64.6
+SLOT_L = POT_TRAVEL + (max(LEVER[1], LEVER_BASE[0]) if LEVER_BASE[1] > POT_PAD else LEVER[1]) + 0.6   # 64.6; 65.6 flush
 SLIDER_Y = (SLIDER_C - SLOT_L / 2, SLIDER_C + SLOT_L / 2)
-KNOB = (14.0, 11.0, 10.0)    # base x (across the slot), base y (along it), height
+KNOB = (14.0, 11.0, 11.5 if POT_FLUSH else 10.0)   # base x (across the slot), base y (along it), height
 KNOB_TOP = (12.0, 5.5)       # flat top: x, y. Tapers from the base, CDJ tempo-knob style
 KNOB_SCOOP = (14.0, 1.3)     # finger scoops in the front and back faces: radius, depth
-KNOB_LIFT = 1.0              # knob underside above the top
-KNOB_SOCKET = (LEVER[0] + 0.4, 4.3, 7.2)   # lever socket: across, along, depth (the lever goes in 7.0)
+KNOB_LIFT = 1.5 if POT_FLUSH else 1.0   # knob underside above the top (flush: the foot stands 1 mm proud)
+_IN = LEVER[2] - TOP_T - POT_PAD - KNOB_LIFT
+KNOB_SOCKET = (LEVER[0] + 0.4, 4.3, _IN + 0.2 if POT_FLUSH else 7.2)   # lever socket: across, along, depth (the lever goes in 7.0; 9.5 flush)
+KNOB_NAME = "slider_knob_" + POT + ("_flush" if POT_FLUSH else "")
 KNOB_Y = SLIDER_C - 4.0      # rendered at +1.25 % (pitch range is firmware's business)
 TICKS_X = 6.0                # tick scale starts this far right of the slot; long 3.5, short 2
 TEMPO_LED_X = 11.0           # tempo-zero LED, right of the slot: clear of the 2 mm edge round
-assert SLIDER_C - POT_HOLES / 2 + 1.9 < SLIDER_Y[0] - 1.0, "M2 countersink too close to the slot end"
-assert POT_PAD_L >= 4.0, ("pot pads too short for the M2 screws", POT_PAD_L)
+assert SLIDER_C - POT_HOLES / 2 + 1.9 < SLIDER_Y[0] - (0.5 if POT_FLUSH else 1.0), "M2 countersink too close to the slot end"
+assert POT_FLUSH or POT_PAD_L >= 4.0, ("pot pads too short for the M2 screws", POT_PAD_L)
+assert KNOB[2] - KNOB_SOCKET[2] >= 1.5, "knob socket too close to its top"
 LEVER_IN_KNOB = LEVER[2] - TOP_T - POT_PAD - KNOB_LIFT  # 7.0 PTA, 4.8 SC6080
 assert LEVER_IN_KNOB >= 4.0, ("lever too short to hold the knob", LEVER_IN_KNOB)
 
@@ -376,10 +383,14 @@ WEB_HOLE = 19.4              # the web between the bearings bears on the outer r
 assert (ENC_PCB[0] / 2 + CAGE_CLR - CAGE_STOP) * math.sqrt(2) > B608[1] / 2 + 0.3, "stops in the bore"
 assert ENC_PCB[0] / 2 + CAGE_CLR - (CAGE_CLR + FINGER[2]) >= B608[1] / 2 - 0.05, "lips block the lower bearing"
 
-# USB-C panel-mount extension (no-board deck): socket in the rear wall, its cable to the
-# screen's USB. Typical flange socket: an opening for the receptacle and two M3 screws.
-# MEASURE: the opening and hole spacing are typical values, not this extension's.
-USBC_PANEL = (12.5, 6.5)     # opening in the wall, w x h
-USBC_HOLES = 28.0            # screw spacing, M3 (2.5 pilots from outside)
-USBC_Z = 9.5                  # centre height: between the base plate and the screen board
-USBC_PAD = (40.0, 10.0, 3.0) # thickening inside the wall round it (w, h, extra depth)
+# USB-C panel-mount extension (no-board deck): socket in the right wall (noboard.py), its cable
+# to the screen's USB. The socket sits inside against the wall; two M3 countersunk screws from
+# outside (16.5 mm apart, Dan's) go into its holes. The opening is for the plug's metal shell
+# (8.3 x 2.5) with clearance, 0.75 mm from each countersink at the face.
+# MEASURE: the plug end has to reach through the 2.5 mm wall.
+USBC_PANEL = (9.0, 4.0)      # opening in the wall, w x h
+USBC_HOLES = 16.5            # screw spacing (Dan, measured)
+USBC_SCREW = (3.4, 6.0)      # M3: clearance hole, countersink dia on the outside (90 degree, 1.3 deep)
+assert USBC_HOLES / 2 - USBC_SCREW[1] / 2 - USBC_PANEL[0] / 2 >= 0.4, "countersink runs into the opening"
+USBC_Z = 9.5                 # centre height: between the base plate and the screen board
+USBC_HOUSING = (25.0, 12.0, 8.0)   # clearance kept for the extension's cable housing inside: length, width, height

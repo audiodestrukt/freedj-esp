@@ -54,7 +54,7 @@ def part():
         adds.append(Pos(x, y, M.CTRL_Z) * Cylinder(M.CTRL_BOSS_D / 2, M.H - M.TOP_T - M.CTRL_Z + 0.5,
                                                    align=(Align.CENTER, Align.CENTER, Align.MIN)))
     # pitch pot pads: the frame's top face sits on these, POT_PAD under the top
-    for s_ in (-1, 1):
+    for s_ in ((-1, 1) if M.POT_PAD > 0 else ()):
         adds.append(Pos(M.SLIDER_X, M.SLIDER_C + s_ * M.POT_HOLES / 2, M.H - M.TOP_T - M.POT_PAD)
                     * Box(M.POT_FRAME[0] - 1, M.POT_PAD_L, M.POT_PAD + 0.5, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     # screen bosses on the module's 4 mounting holes: they come down from the top past the

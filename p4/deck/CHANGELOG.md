@@ -23,8 +23,13 @@ frames LVGL actually rendered and flushed.
   sides as on the other decks (the lower one passes the lips, which reach exactly the 608's
   radius), the boss's 2.1 mm web between them, opened to 19.4 mm so it bears on the outer races
   only. `shell_panel.stl` built for both (panel-mount buttons, no control-board bosses).
-- USB-C panel-mount extension in the rear wall, centred, on a 3 mm pad (sizes are typical:
-  measure). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
+- USB-C panel-mount extension in the right wall near the back, beside the screen (the screen's
+  board sits 2.7 mm off the rear wall): 2 × M3 countersunk from outside into the socket's own
+  threads, 16.5 apart, plain 2.5 mm wall; 9 × 4 plug opening; 27 mm clear inside for the cable
+  housing (25 × 12 × 8 envelope, no clashes).
+- Panel-mount buttons by default on the cyd decks (`shell.stl` has no control-board bosses).
+- SC6080 fader flush under the top (no pads, M2 × 6): slot 65.6 for the lever's foot, knob
+  `slider_knob_sc6080_flush.stl` (11.5 tall, 9.7 socket). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
 
 ## 2026-11-24: timecode vinyl: back-cueing and reverse fixed (from freedj-3000's DVS)
 

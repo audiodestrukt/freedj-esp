@@ -44,12 +44,17 @@ def manifest():
             ("platter.stl", "1", f"{M.JOG_D:.0f} mm jog, shaft printed on; upside down, shaft up"),
             (f"{common}/play_cap.stl, {common}/cue_cap.stl", "1 each", "lit buttons"),
             (f"{common}/light_ring.stl", "2", "translucent (amber, green)"),
-            (f"{common}/slider_knob_{M.POT}.stl", "1", f"for the {M.POT.upper()} pitch pot"),
+            (f"{common}/{M.KNOB_NAME}.stl", "1", f"for the {M.POT.upper()} pitch pot" + (", mounted flush (M2 x 6 through the top)" if M.POT_FLUSH else "")),
             ("jog_test_*.stl", "optional", "magnet gap test discs (1.1 / 0.8 / 0.5 mm)"),
             (f"{common}/fit_gauge.stl, {common}/magnet_gauge.stl", "optional", "tune the shaft and magnet fits first")]
     alts = [("shell_panel.stl", "16 mm panel-mount buttons instead of the lit caps (`FREEDJ_BUTTONS=panel`)"),
             (f"{common}/play_cap_plain.stl, {common}/cue_cap_plain.stl", "plain caps, no light rings"),
             ("platter_pioneer.stl", "Pioneer-style platter (`python3 pioneer_platter.py`)")]
+    if M.NOBOARD:   # panel-mount buttons by default: no caps, rings or control board
+        rows = [r for r in rows if "cap" not in r[0] and "light_ring" not in r[0]]
+        rows.insert(3, ("(bought)", "2", "16 mm panel-mount pushbuttons (0.75\" top), nut under the top"))
+        alts = [(f"{common}/play_cap.stl, cue_cap.stl, light_ring.stl", "lit buttons on the control board instead "
+                 "(`FREEDJ_BUTTONS=lit python3 shell.py`)"), alts[2]]
     if M.SCREEN == "4":
         alts.append((f"{common}/screen_adapter_32.stl", "holds a 3.2\" MSP3223 in the 4\" window"))
     with open(M.out("PRINT.md"), "w") as f:
@@ -88,7 +93,9 @@ def main():
             ("ctrlboard.py", None, {}), ("screen_adapter_32.py", "p4-4in-angled", {})]
     for v in vs:
         jobs += [("shell.py", v, {}), ("base.py", v, {}), ("jog.py", v, {}), ("build_all.py --manifest", v, {})]
-        if a.panel:
+        if v == "cyd-flat":   # the flush-mount knob (the same for both cyd decks)
+            jobs.append(("controls.py --knob", v, {}))
+        if a.panel and M.VARIANTS[v][0] != "none":   # the cyd decks have panel buttons already
             jobs.append(("shell.py", v, {"FREEDJ_BUTTONS": "panel"}))
     with ThreadPoolExecutor(a.j) as ex:
         ok = all(ex.map(lambda j: run(j[0], j[1], **j[2]), jobs))

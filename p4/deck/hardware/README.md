@@ -49,11 +49,15 @@ lead-in), hung from a rail between the posts. Chip under the shaft at the same 1
 header plugs point left and right. The bearings go in from opposite sides, the upper from the
 top and the lower from below past the cage (the lips reach in to the 608's own radius), with
 the boss's 2.1 mm web between them, open to the outer races only (19.4 mm). Assembly: bearings,
-platter, e-clip from below, then snap the encoder in. For panel-mount buttons (16 mm hole,
-19 mm top) build `shell_panel.stl` (`FREEDJ_BUTTONS=panel` or `build_all.py --panel`): no
-control board or its bosses. A USB-C panel-mount extension goes in the rear wall
-(centred, 2 × M3 into a thickened pad). **Measure before printing**: the extension's opening
-and screw spacing (`USBC_PANEL`, `USBC_HOLES`, typical values now) and the glass position on
+platter, e-clip from below, then snap the encoder in. Buttons are panel-mount by default here (16 mm hole,
+19 mm top; no control board or its bosses; `FREEDJ_BUTTONS=lit` for the caps). The SC6080
+fader mounts flush under the top (no pads, M2 × 6 through the top, holes 71 apart per its
+drawing): its lever's foot rises into the plate, so the slot is 65.6 long, and the knob
+(`slider_knob_sc6080_flush.stl`) is 11.5 tall with a 9.7 mm socket. The USB-C panel-mount extension goes in the right wall near the back, beside the screen
+(behind it there's no room: the screen's board runs to 2.7 mm off the rear wall): the socket
+sits inside against the plain 2.5 mm wall, held by its own threads with 2 × M3 countersunk from
+outside, 16.5 apart; a 9 × 4 opening for the plug, and 27 mm clear inside for its cable housing.
+**Measure before printing**: that the plug reaches through the wall, and the glass position on
 the screen's board (taken as centred).
 
 Pick one for any script with `FREEDJ_VARIANT=<name>` (the older `FREEDJ_BOARD`,
