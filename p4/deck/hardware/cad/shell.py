@@ -130,7 +130,23 @@ def part():
         cuts.append(txt)
     except Exception as e:
         print("  (brand text skipped:", e, ")")
+    if M.BACK_LOGO:
+        cuts.append(back_logo())
     return shell.cut(*cuts)
+
+def back_logo():
+    """"FREEDJ" cut into the back wall, read from behind, as big as the flat wall allows."""
+    mx, mz = M.BACK_LOGO_MARGIN
+    max_w = M.W - 2 * M.CORNER_R - 2 * mx
+    top = min(M.H, M.H_BACK) if M.CONFIG == "flat" else M.H_BACK
+    max_h = top - M.EDGE_R - 2 * mz
+    ref = Text("FREEDJ", 10, font_style=FontStyle.BOLD, align=(Align.CENTER, Align.CENTER))
+    bb = ref.bounding_box()
+    size = 10 * min(max_w / bb.size.X, max_h / bb.size.Y)
+    txt = Text("FREEDJ", size, font_style=FontStyle.BOLD, align=(Align.CENTER, Align.CENTER))
+    zc = (top - M.EDGE_R) / 2
+    pl = Plane(origin=(M.W / 2, M.D - M.BACK_LOGO_DEPTH, zc), x_dir=(-1, 0, 0), z_dir=(0, 1, 0))   # facing out the back
+    return extrude(pl * txt, M.BACK_LOGO_DEPTH + 1.0)
 
 def _box(x0, x1, y0, y1, z0, z1):
     x0, x1 = sorted((x0, x1)); y0, y1 = sorted((y0, y1))

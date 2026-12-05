@@ -394,3 +394,9 @@ USBC_SCREW = (3.4, 6.0)      # M3: clearance hole, countersink dia on the outsid
 assert USBC_HOLES / 2 - USBC_SCREW[1] / 2 - USBC_PANEL[0] / 2 >= 0.4, "countersink runs into the opening"
 USBC_Z = 9.5                 # centre height: between the base plate and the screen board
 USBC_HOUSING = (25.0, 12.0, 8.0)   # clearance kept for the extension's cable housing inside: length, width, height
+
+# The cyd decks' back wall: "FREEDJ" cut into it, as large as the flat part allows
+# (clear of the corner rounds, the top-edge round and the base plate's edge).
+BACK_LOGO = NOBOARD
+BACK_LOGO_DEPTH = 1.0        # into the 2.5 mm wall
+BACK_LOGO_MARGIN = (6.0, 5.0)   # in from the flat part's ends; above the bottom and below the top round

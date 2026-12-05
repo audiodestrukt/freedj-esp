@@ -27,6 +27,8 @@ frames LVGL actually rendered and flushed.
   board sits 2.7 mm off the rear wall): 2 × M3 countersunk from outside into the socket's own
   threads, 16.5 apart, plain 2.5 mm wall; 9 × 4 plug opening; 27 mm clear inside for the cable
   housing (25 × 12 × 8 envelope, no clashes).
+- "FREEDJ" cut 1.0 mm into the back wall, as big as the flat part allows (99 × 20 mm flat,
+  108 × 22 angled), clear of the corner and top-edge rounds.
 - Panel-mount buttons by default on the cyd decks (`shell.stl` has no control-board bosses).
 - SC6080 fader flush under the top (no pads, M2 × 6): slot 65.6 for the lever's foot, knob
   `slider_knob_sc6080_flush.stl` (11.5 tall, 9.7 socket). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
