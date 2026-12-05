@@ -1,5 +1,20 @@
 # s3/deck changelog
 
+## 2026-12-05: microSD, rekordbox listing, Freenove 2.8" bring-up
+
+- **microSD** (`sd.cpp`): mounted read-only at `/sd`, 1-bit on the ws146 (D3 on the expander),
+  4-bit on boards that wire all four. At boot the deck lists the card's rekordbox tracks
+  (`PIONEER/USBANLZ`, via p4/deck's `rekordbox.cpp`); nothing plays from the card yet.
+- **Board headers picked at build time** (`board_pins.h`): `idf.py -B build_fnk
+  -DS3_BOARD=fnk0104 build` for the Freenove ESP32-S3 Display 2.8" (FNK0104AB: ILI9341
+  240x320 SPI, FT6336 touch, ES8311 codec + amp, 4-bit SD; `board_fnk0104.h`). That build is
+  bring-up only: I2C probe, SD mount, track list, a read test. On the board: codec 0x18 and
+  touch 0x38 answer; SD 4-bit at 40 MHz (7.6 GB SDHC), 226 tracks with BPMs, scan 7.7 s;
+  fread of one MP3 in 32 KB reads 0.32 MB/s (to look at: 40 MHz 4-bit should do far more).
+- **I2C**: bus recovery at boot (clock SCL until SDA lets go), and expander writes log an
+  error instead of aborting, so a board without the expander boots far enough to say so
+  (the deck firmware on the Freenove board reboot-looped there).
+
 ## 2026-11-24: touch lift by timeout
 
 - A held finger is reported only every ~55 ms, and the old "quiet poll + INT high = lifted"

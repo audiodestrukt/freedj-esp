@@ -5,7 +5,7 @@
 // (board_ws146.h); more S3 boards add theirs and pick one at build time.
 #include <stdint.h>
 #include <stddef.h>
-#include "board_ws146.h"
+#include "board_pins.h"
 #include "esp_lcd_panel_ops.h"
 #include "driver/i2s_std.h"
 

@@ -27,7 +27,9 @@
 #include "freertos/task.h"
 #include "nano/deck.h"
 #include "nano/library.h"
+#include "rekordbox.h"
 #include "round_ui.h"
+#include "sd.h"
 
 static const char* TAG = "deck_s3";
 
@@ -159,6 +161,16 @@ extern "C" void app_main(void)
     board_init(s_board, 44100);
     s_layout = round_ui::layout(LCD_W);
     open_tracks();
+    if (sd::begin()) {   // rekordbox tracks on the card: listed only, for now
+        int n = 0;
+        const int64_t t0 = esp_timer_get_time();
+        rekordbox::scan(sd::kMount, [&](const char* audio, const char*, float bpm) {
+            if (n < 10) ESP_LOGI(TAG, "  %6.2f BPM  %s", bpm, audio);
+            n++;
+            return true;
+        });
+        ESP_LOGI(TAG, "rekordbox: %d tracks on the card (scan %lld ms)", n, (esp_timer_get_time() - t0) / 1000);
+    }
     s_deck = new nano::Deck(s_lib);
     if (s_lib.count()) { s_track = 0; s_deck->post(ev(deck::Type::Load, true, 0)); }
     xTaskCreatePinnedToCore(audio_task, "audio", 6144, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
