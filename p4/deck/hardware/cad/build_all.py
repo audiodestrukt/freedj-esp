@@ -49,7 +49,7 @@ def manifest():
             (f"{common}/fit_gauge.stl, {common}/magnet_gauge.stl", "optional", "tune the shaft and magnet fits first")]
     if M.NOBOARD:
         rows.insert(3, ("bearing_spacer.stl", "1", f"between the 608s ({M.SPACER[2]:.1f} mm); both bearings go in "
-                        "from the top, the lower one onto the encoder bosses. AS5600: 4 x M2.5 x 6 up into the bosses"))
+                        "from the top, the lower one onto the bore's ledge. The AS5600 snaps into its cage from below"))
     alts = [("shell_panel.stl", "16 mm panel-mount buttons instead of the lit caps (`FREEDJ_BUTTONS=panel`)"),
             (f"{common}/play_cap_plain.stl, {common}/cue_cap_plain.stl", "plain caps, no light rings"),
             ("platter_pioneer.stl", "Pioneer-style platter (`python3 pioneer_platter.py`)")]

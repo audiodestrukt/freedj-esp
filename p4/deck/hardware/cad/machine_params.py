@@ -184,7 +184,7 @@ CLIP_CAP = 1.5                   # solid shaft between the groove and the magnet
 # Encoder: AS5600 breakout (WWZMDiB), 15/16" square (ruler), 4 corner holes 5/8" apart, chip
 # in the middle, chip side up under the shaft, on four bosses on the base plate with small
 # M3 inserts. Two pin columns either side of the chip (jog.HEADERS).
-ENC_PCB = (23.8, 23.8, 1.6)
+ENC_PCB = (23.0, 23.0, 1.65)  # measured (Dan, 2026-12-04); was 23.8 x 1.6 from a ruler
 ENC_CHIP_H = 1.5             # AS5600 in SOIC-8
 _h = 15.875 / 2
 ENC_HOLES = [(-_h, -_h), (_h, -_h), (-_h, _h), (_h, _h)]   # from the board centre (= chip = jog axis)
@@ -357,18 +357,24 @@ def place(solid, frm: Location, onto: Location):
     """Snap a part so its mate `frm` (local frame) coincides with world `onto`."""
     return (onto * frm.inverse()) * solid
 
-# No main board (FREEDJ_BOARD=none): the AS5600 hangs from the shell, as on freedj-nano's
-# keychain deck. Four bosses come down from the bearing boss onto the encoder's corner holes
-# (M2.5 x 6 thread-forming up through the board), chip up at the same height (ENC_Z). The
-# holes are 11.2 mm off the axis, inside the 608's path, so both bearings go in from above,
-# with a printed spacer between them (jog.py: bearing_spacer.stl); the lower one's outer race
-# sits on the four bosses.
-ENC_BOSS_D = 4.4             # clears the header plugs (0.1 mm) and the pins
-ENC_PILOT = (2.2, 6.0)       # M2.5 thread-forming: pilot dia, depth up from the board's top
+# No main board (FREEDJ_BOARD=none): the AS5600 snaps into a cage under the bearing boss, from
+# below, as on freedj-3000's deck7: four corner posts (each an L round a board corner, with a
+# stop over it) and two spring fingers on the front and back edges, whose lips catch under the
+# board. The header plugs point left and right, clear of all of it. The lips sit inside the
+# 608's path, so both bearings go in from the top, with a printed spacer between them
+# (jog.py: bearing_spacer.stl); the lower one sits on a ledge at the bottom of the bore.
+CAGE_CLR = 0.3               # board edge to the posts
+CAGE_WALL = 2.0
+CAGE_LEG = 4.5               # each corner post's two legs, along the board's edges
+CAGE_STOP = 3.0              # the stops reach this far in over the corners
+FINGER = (6.0, 1.0, 0.5)     # spring finger: width, thickness (2.5 lines at 0.4), lip under the board
+FINGER_L = 6.0               # free length, lip to root: shorter than deck7's (they hung from the
+                             # boss); a rail between the corner posts holds the root. Bends 0.8 mm
+                             # at the lip on the way in: 1.5 t d / L^2 = 3.3 % at the root (PETG; PLA's limit)
+LEDGE = (19.4, 1.0)          # bore floor: hole dia (outer race only, the clip passes), thickness
 SPACER = (B608[1] - 0.3, 19.0, BEARING_GAP)   # OD, ID (on the outer races only), length
-RACE_RELIEF = (9.7, 0.5)     # the bosses' tops are cut back inside this radius (608 outer race
-                             # shoulder ~9.4), so they bear on the outer race, not the shield
-assert math.hypot(*ENC_HOLES[0]) + ENC_BOSS_D / 2 - RACE_RELIEF[0] >= 1.5, "too little boss under the race"
+assert (ENC_PCB[0] / 2 + CAGE_CLR - CAGE_STOP) * math.sqrt(2) > B608[1] / 2 + 0.3, "stops in the bore"
+assert LEDGE[0] / 2 > ECLIP[3] / 2 + 0.5, "e-clip hits the ledge"
 
 # USB-C panel-mount extension (no-board deck): socket in the rear wall, its cable to the
 # screen's USB. Typical flange socket: an opening for the receptacle and two M3 screws.

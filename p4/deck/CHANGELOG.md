@@ -16,10 +16,12 @@ frames LVGL actually rendered and flushed.
 - Variants `cyd-flat` / `cyd-angled`: the compact (A1S-size) deck around the ESP32-2432S028
   2.8" screen, holes 78 × 42 (was 76.08 × 44 on the MSP2834). No main board: no standoffs,
   vents or port openings.
-- AS5600 screws straight to four bosses under the bearing boss (M2.5 × 6, as on the keychain
-  deck), same 1.1 mm air gap. The holes are inside the 608's path, so both bearings go in from
-  the top with a 2.1 mm printed spacer; the lower outer race sits on the bosses (relieved
-  inside r 9.7 for the shield). Bosses 0.06 mm clear of the 4-pin header.
+- AS5600 snaps into a cage under the bearing boss from below (deck7's: corner posts with stops,
+  two spring fingers), same 1.1 mm air gap. Board measured 23 × 23 × 1.65 (was 23.8 × 1.6; the
+  base-plate decks follow). Fingers 6 mm free length, 1.0 thick, hung from a rail between the
+  posts (deck7's ran up to the boss): 0.8 mm bend, 3.3 % at the root. The lips are inside the
+  608's path, so both bearings go in from the top with a 2.1 mm printed spacer, onto a 1 mm
+  ledge at the bore's bottom.
 - USB-C panel-mount extension in the rear wall, centred, on a 3 mm pad (sizes are typical:
   measure). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
 

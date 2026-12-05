@@ -62,12 +62,9 @@ def part():
     F = face_loc()
     for L in screen_holes():
         adds.append(L * Cylinder(M.SCREEN_BOSS_D / 2, M.STACK + M.GASKET + 1.5, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-    if M.NOBOARD:   # encoder bosses under the bearing boss, and the pad behind the USB-C socket
+    if M.NOBOARD:   # the encoder's snap-in cage under the bearing boss, and the pad behind the USB-C socket
         import noboard
-        pcb_top = M.ENC_Z + M.ENC_PCB[2]
-        adds += [Pos(jx + x, jy + y, pcb_top) * Cylinder(M.ENC_BOSS_D / 2, M.BOSS_BOTTOM - pcb_top + 0.5,
-                 align=(Align.CENTER, Align.CENTER, Align.MIN)) for x, y in M.ENC_HOLES]
-        adds += noboard.shell_adds()
+        adds += enc_cage() + noboard.shell_adds()
     hollow = outer - inner
     # posts and bosses must stay inside the outer skin
     inside = Pos(M.W / 2, M.D / 2, 0) * Box(M.W, M.D, 80, align=(Align.CENTER, Align.CENTER, Align.MIN)) & _body(0.2, 0.0)
@@ -77,14 +74,9 @@ def part():
     floor = M.H - M.WELL_DEPTH
     cuts.append(Pos(jx, jy, floor) * Cylinder(M.WELL_D / 2, 20, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     b_id, b_od, b_w = M.B608
-    if M.NOBOARD:   # one bore, both bearings from above, the lower one on the encoder bosses
+    if M.NOBOARD:   # one bore, both bearings from above, the lower one on the ledge at its bottom
         cuts.append(Pos(jx, jy, M.BOSS_BOTTOM) * Cylinder(b_od / 2 + 0.05, floor - M.BOSS_BOTTOM + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-        rr, rd = M.RACE_RELIEF
-        cuts.append(Pos(jx, jy, M.BOSS_BOTTOM - rd) * Cylinder(rr, rd + 0.01, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-        pd, pdepth = M.ENC_PILOT
-        pcb_top = M.ENC_Z + M.ENC_PCB[2]
-        cuts += [Pos(jx + x, jy + y, pcb_top - 0.01) * Cylinder(pd / 2, pdepth, align=(Align.CENTER, Align.CENTER, Align.MIN))
-                 for x, y in M.ENC_HOLES]
+        cuts.append(Pos(jx, jy, 0) * Cylinder(M.LEDGE[0] / 2, M.BOSS_BOTTOM + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     else:
         cuts.append(Pos(jx, jy, floor - b_w) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
         cuts.append(Pos(jx, jy, M.BOSS_BOTTOM - 1) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
@@ -140,6 +132,42 @@ def part():
     except Exception as e:
         print("  (brand text skipped:", e, ")")
     return shell.cut(*cuts)
+
+def _box(x0, x1, y0, y1, z0, z1):
+    x0, x1 = sorted((x0, x1)); y0, y1 = sorted((y0, y1))
+    return Pos((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2) * Box(x1 - x0, y1 - y0, z1 - z0)
+
+def enc_cage():
+    """The AS5600's cage under the bearing boss (no-board deck; freedj-3000 deck7's): four
+    corner posts, each an L round a board corner with a stop over it, up into the boss; and two
+    spring fingers on the y sides, each with a lip under the board's edge and a 45 degree
+    lead-in, so the board snaps in from below."""
+    cx, cy = M.JOG_C
+    a = M.ENC_PCB[0] / 2 + M.CAGE_CLR          # pocket half-width
+    b = a + M.CAGE_WALL
+    z_b = M.ENC_Z                              # board underside
+    z_lo = z_b - 0.8                           # bottom of the lips and posts
+    z_top = z_b + M.ENC_PCB[2] + 0.1           # underside of the stops over the board
+    z_up = M.BOSS_BOTTOM - M.LEDGE[1] + 0.5    # into the ledge / boss
+    out = [Pos(cx, cy, M.BOSS_BOTTOM - M.LEDGE[1]) * Cylinder(M.BOSS_OD / 2, M.LEDGE[1] + 0.5,
+                                                             align=(Align.CENTER, Align.CENTER, Align.MIN))]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            out.append(_box(cx + sx * a, cx + sx * b, cy + sy * (a - M.CAGE_LEG), cy + sy * b, z_lo, z_up))   # leg along y
+            out.append(_box(cx + sx * (a - M.CAGE_LEG), cx + sx * b, cy + sy * a, cy + sy * b, z_lo, z_up))   # leg along x
+            out.append(_box(cx + sx * (a - M.CAGE_STOP), cx + sx * b, cy + sy * (a - M.CAGE_STOP), cy + sy * b,
+                            z_top, z_up))                                                                  # stop over the corner
+    w, t, lip = M.FINGER
+    z_root = z_lo + M.FINGER_L
+    for sy in (-1, 1):
+        out.append(_box(cx - w / 2, cx + w / 2, cy + sy * a, cy + sy * (a + t), z_lo, z_root + 0.5))
+        out.append(_box(cx - b, cx + b, cy + sy * a, cy + sy * b, z_root, z_up))   # rail: post to post, holds the finger's root
+        # lip: flat on top (the board rests on it), 45 degree lead-in below; built on -y, mirrored
+        d = M.CAGE_CLR + lip                    # reaches `lip` under the board's edge
+        prof = Polygon((-(a + 0.5), z_lo), (-a, z_lo), (-(a - d), z_b), (-(a + 0.5), z_b), align=None)
+        l = Pos(-w / 2, 0, 0) * extrude(Plane.YZ * prof, w)
+        out.append(Pos(cx, cy, 0) * (l if sy < 0 else mirror(l, Plane.XZ)))
+    return out
 
 def screen_holes():
     """The LCD module's 4 mounting holes, as Locations on the board's top face (+z out of the deck)."""

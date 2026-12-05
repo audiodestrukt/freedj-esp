@@ -42,12 +42,14 @@ rings, knobs, fit gauges) are in `cad/build/common/`. `python3 build_all.py` bui
 
 **The cyd decks** are the compact deck around the 2.8" "Cheap Yellow Display" (ESP32-2432S028),
 whose own ESP32 runs everything: no main board inside. Screen holes 78 × 42 (M2.5 × 5). The
-AS5600 screws straight to the shell, as on freedj-nano's keychain deck: four bosses come down
-from the bearing boss onto its corner holes (4 × M2.5 × 6 up through the board), chip under the
-shaft at the same 1.1 mm gap. The holes are inside the 608's path, so both bearings go in from
-the top with a printed spacer between them (`bearing_spacer.stl`, 2.1 mm); the lower one's
-outer race sits on the bosses (relieved inside r 9.7, clear of the shield). Assembly: bearings
-and spacer from the top, platter, e-clip from below, then the encoder. A USB-C panel-mount extension goes in the rear wall
+AS5600 (measured: 23 × 23 × 1.65) snaps into a cage under the bearing boss from below, as on
+freedj-3000's deck7: four corner posts (an L round each corner, with a stop over it) and two
+spring fingers on the front and back edges (6 mm free length, 1.0 thick, 0.5 mm lip with a 45°
+lead-in), hung from a rail between the posts. Chip under the shaft at the same 1.1 mm gap; the
+header plugs point left and right. The lips are inside the 608's path, so both bearings go in
+from the top with a printed spacer (`bearing_spacer.stl`, 2.1 mm); the lower one sits on a 1 mm
+ledge at the bottom of the bore. Assembly: bearings and spacer from the top, platter, e-clip
+from below, then snap the encoder in. A USB-C panel-mount extension goes in the rear wall
 (centred, 2 × M3 into a thickened pad). **Measure before printing**: the extension's opening
 and screw spacing (`USBC_PANEL`, `USBC_HOLES`, typical values now) and the glass position on
 the screen's board (taken as centred).
