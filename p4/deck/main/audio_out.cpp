@@ -9,6 +9,8 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 namespace audio_out {
 
@@ -28,8 +30,41 @@ static bool IRAM_ATTR onSendOverflow(i2s_chan_handle_t, i2s_event_data_t*, void*
     return false;
 }
 
+// Speaker volume, kept in NVS ("audio"/"vol") so it holds across reboots and power-offs.
+static int s_vol;
+
+static int loadVolume(int dflt)
+{
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
+    nvs_handle_t h;
+    int32_t v = dflt;
+    if (nvs_open("audio", NVS_READONLY, &h) == ESP_OK) { nvs_get_i32(h, "vol", &v); nvs_close(h); }
+    return v < 0 ? 0 : v > 100 ? 100 : (int)v;
+}
+
+int volume() { return s_vol; }
+
+void setVolume(int v)
+{
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    if (v == s_vol) return;
+    s_vol = v;
+    if (s_codec) esp_codec_dev_set_out_vol(s_codec, v);
+}
+
+void saveVolume()
+{
+    nvs_handle_t h;
+    if (nvs_open("audio", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "vol", s_vol);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 bool begin(uint32_t rate, int volume)
 {
+    volume = s_vol = loadVolume(volume);
     // I2S master, MCLK = 256 × fs, codec is the slave.
     i2s_chan_handle_t tx = nullptr;
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
@@ -137,6 +172,11 @@ bool begin(uint32_t rate, int volume)
 #endif
     ESP_LOGI(TAG, "%s up: %lu Hz, codec volume %d", kCodec, (unsigned long)rate, volume);
     return true;
+}
+
+void powerDown()
+{
+    if (s_codec) esp_codec_dev_close(s_codec);   // DAC off, PA pin to "off"
 }
 
 void write(const int16_t* lr, size_t frames)

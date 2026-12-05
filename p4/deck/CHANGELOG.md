@@ -11,6 +11,33 @@ playing (see the README's *Audio health* section). Unless noted, it's
 the panel**, so they read high. From 2026-10-31 on, "screen fps" counts
 frames LVGL actually rendered and flushed.
 
+## 2026-12-05: Freenove S3 on battery: power-off dialog, battery gauge, volume, touch calibration
+
+- Power-off (`power.cpp`): the board has no switch or latch. Hold PLAY 3 s (jog still: PLAY +
+  jog browses) or BOOT 2 s, and a "Power off?" dialog comes up (the PLAY press is undone):
+  the jog picks CANCEL / OK, PLAY takes it, CUE cancels, touch works, 10 s closes it. OK: screen
+  off and asleep, FT6336 hibernates, codec closed, amp and backlight held off, deep sleep; PLAY
+  or BOOT (ext1, RTC pull-ups) wakes it.
+- Battery chip left of Q (`battery.cpp`): level symbol + %, orange < 30 %, red < 15 %, green bolt
+  while charging. Voltage on GPIO9 (1:2 divider, ADC1 shared with the pitch pot through
+  `panel_gpio::adcUnit`), every 2 s, 16 reads. The voltage moves with the current (USB takes the
+  load off the battery and the TP4054 pushes ~300 mA in), so the % is an open-circuit estimate:
+  the plug-in step is measured 10 s after plugging in (kept in NVS) and split between the charge
+  current and the deck's load (~200 mA, estimated); the % only falls on battery and only rises
+  while charging, and creeps 1 %/min to 100 in the charger's 4.2 V phase. Charging: the TP4054's
+  CHRG pin on GPIO3 if wired (exact), else a USB host, a 60 mV step up, or a 2-minute climb.
+  First reading: 3975 mV, 79 %, charging on USB.
+- Volume: MENU (caption VOLUME) opens a 0-100 slider; codec volume, saved in NVS when it closes
+  (MENU again, a tap beside it, or 5 s). All targets.
+- Touch (S3): the FT6336's area doesn't match the panel's; taps landed 21 px off on average
+  (squeezed most top to bottom: KEY taps cycled the pitch range below it). Affine calibration
+  fitted from 15 crosshair taps (`board::TOUCH_CAL`): 6.7 px residual, a fingertip's wobble.
+  Long-press MENU shows the crosshairs; every press is logged with its point and what it hit.
+  The keys' tap area reaches the screen's edge (y 239), and the pitch range's no longer covers
+  KEY (KEY 4/5 hit before that last change). Keys act on SHORT_CLICKED (not after a long press).
+- Serial keys stay on UART0: the S3's USB console with the USB-serial driver blocked every log
+  line when no computer read the port (the screen task froze), and polled stdin got nothing.
+
 ## 2026-12-05: Fast boot: the library scan in the background, rekordbox list cached
 
 - The deck screen no longer waits for the card scan. Loose files are listed at once; the

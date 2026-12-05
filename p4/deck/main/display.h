@@ -29,4 +29,6 @@ lv_display_t* begin();
 // side has created the bus. Optional: without it the screen still works.
 void addTouch();
 void backlight(bool on);
+// Backlight off, panel off and asleep, LVGL locked out: for power-off.
+void sleep();
 } // namespace display

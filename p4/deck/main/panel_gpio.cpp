@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
+#include "soc/soc_caps.h"
 #include "esp_log.h"
 #include "board.h"
 
@@ -143,13 +144,10 @@ void begin(EventFn onEvent)
     }
     adc_unit_t unit = ADC_UNIT_1;
     if (adc_oneshot_io_to_channel(board::PANEL_PITCH, &unit, &s_ch) == ESP_OK) {
-        adc_oneshot_unit_init_cfg_t ucfg = {};
-        ucfg.unit_id = unit;
         adc_oneshot_chan_cfg_t ccfg = {};
         ccfg.atten = ADC_ATTEN_DB_12;      // full 0..~3.1 V
         ccfg.bitwidth = ADC_BITWIDTH_12;
-        if (adc_oneshot_new_unit(&ucfg, &s_adc) == ESP_OK &&
-            adc_oneshot_config_channel(s_adc, s_ch, &ccfg) == ESP_OK) {
+        if ((s_adc = adcUnit(unit)) && adc_oneshot_config_channel(s_adc, s_ch, &ccfg) == ESP_OK) {
             s_st.adc = true;
         } else {
             s_adc = nullptr;
@@ -164,4 +162,16 @@ void begin(EventFn onEvent)
 }
 
 Stats stats() { return s_st; }
+
+adc_oneshot_unit_handle_t adcUnit(adc_unit_t unit)
+{
+    static adc_oneshot_unit_handle_t s_units[SOC_ADC_PERIPH_NUM];   // called from app_main only
+    if (unit >= SOC_ADC_PERIPH_NUM) return nullptr;
+    if (!s_units[unit]) {
+        adc_oneshot_unit_init_cfg_t c = {};
+        c.unit_id = unit;
+        if (adc_oneshot_new_unit(&c, &s_units[unit]) != ESP_OK) s_units[unit] = nullptr;
+    }
+    return s_units[unit];
+}
 } // namespace panel_gpio

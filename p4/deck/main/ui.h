@@ -103,6 +103,17 @@ bool listShown();
 // A track was loaded from the list: back to the waveform now, not after the linger.
 void listDone();
 
+// Power-off dialog (the battery build; power.h): "Power off?" with CANCEL / OK. The jog picks
+// (powerDialogMove: < 0 CANCEL, > 0 OK), PLAY takes the pick, CUE cancels; touch works too
+// (OK runs the onPowerOff callback, on the LVGL task). Closes itself after 10 s. Any task.
+void showPowerDialog();
+void closePowerDialog();
+bool powerDialogShown();
+void powerDialogMove(int dir);
+bool powerDialogOk();          // OK is picked
+void onPowerOff(Fn fn);
+void touchTest();             // crosshairs at known points, for checking the touch (toggle; LVGL task)
+
 // Short text for the status log, e.g. "waveform 24.1 fps" or "list".
 const char* waveStats();
 

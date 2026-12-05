@@ -44,6 +44,7 @@
 #include "sd.h"
 #include "stream.h"
 #include "ui.h"
+#include "esp_lvgl_port.h"
 #include "usb_midi.h"
 #include "usb_stick.h"
 #include "usb_audio.h"
@@ -51,6 +52,10 @@
 #include "vinyl_rules.h"
 #include "as5600.h"
 #include "panel_gpio.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "power.h"
+#endif
+#include "battery.h"
 #include "wsola.h"
 
 static const char* TAG = "deck";
@@ -370,6 +375,23 @@ static void loadCues(Deck& d)
     if (d.nMem) { d.cue = d.mem[0]; seek(d, d.cue); }
 }
 
+// PLAY held (see apply()): file scope so the power-off dialog can undo the press too.
+static bool playHeld, playBrowsed, playWas, listAtPress;
+static double playPos;
+
+#if CONFIG_IDF_TARGET_ESP32S3
+// A PLAY (or BOOT) hold went the distance: undo PLAY's press, as browsing does, and ask.
+static void powerAsk(Deck& d)
+{
+    if (playHeld && !playBrowsed && !listAtPress && d.playing != playWas) {
+        d.playing = playWas;
+        if (!playWas) seek(d, playPos);
+    }
+    playHeld = false;   // its release goes to the dialog (ignored)
+    ui::showPowerDialog();
+}
+#endif
+
 static void apply(Deck& d, const deck::Event& e)
 {
     using deck::Type;
@@ -377,8 +399,19 @@ static void apply(Deck& d, const deck::Event& e)
     // and PLAY loads (on release; the list goes and the jog is a jog again).
     // Anywhere, hold PLAY and turn the jog: it scrolls (and brings up) the list.
     // PLAY still acts on press, so the first tick undoes that press.
-    static bool playHeld, playBrowsed, playWas, listAtPress;
-    static double playPos;
+#if CONFIG_IDF_TARGET_ESP32S3
+    // The "Power off?" dialog has the jog (CANCEL / OK), PLAY (take the pick) and CUE (cancel).
+    if (ui::powerDialogShown() && e.deck == deck::DeckA) {
+        if (e.type == Type::Jog) { ui::powerDialogMove(e.delta); return; }
+        if (e.type == Type::PlayPause || e.type == Type::Cue) {
+            if (e.pressed) {
+                if (e.type == Type::PlayPause && ui::powerDialogOk()) power::confirm();
+                else ui::closePowerDialog();
+            }
+            return;
+        }
+    }
+#endif
     if (e.deck == deck::DeckA && e.type == Type::PlayPause) {
         if (e.pressed) {
             playHeld = true; playBrowsed = false; playWas = d.playing; playPos = d.pos;
@@ -394,6 +427,9 @@ static void apply(Deck& d, const deck::Event& e)
     if (e.deck == deck::DeckA && e.type == Type::Jog && (playHeld || ui::listShown())) {
         if (playHeld && !playBrowsed) {
             playBrowsed = true;
+#if CONFIG_IDF_TARGET_ESP32S3
+            power::cancelHold();
+#endif
             if (d.playing != playWas) {            // undo the press
                 d.playing = playWas;
                 if (!playWas) seek(d, playPos);
@@ -1102,6 +1138,9 @@ static void reporterTask(void*)
             ESP_LOGI(TAG, "  usb audio: underruns %u  drift corrections %u",
                      (unsigned)usb_audio::underruns(), (unsigned)usb_audio::corrections());
         logVinyl();
+        if (const battery::Reading b = battery::read(); b.pct >= 0)
+            ESP_LOGI(TAG, "  battery: %d mV  %d %%%s%s  (plug-in step %d mV)", b.mv, b.pct,
+                     b.charging ? "  charging" : "", b.chrgWired ? " (CHRG wire)" : "", b.stepMv);
         ESP_LOGI(TAG, "  cpu: core0 %.0f %%  core1 %.0f %%  (%s)", load0, load1, ui::waveStats());
         ESP_LOGI(TAG, "  mem: internal %u KB free (lowest %u KB, largest block %u KB), PSRAM %u KB free",
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -1137,6 +1176,9 @@ static void audioTask(void*)
     for (;;) {
         deck::Event e;
         while (xQueueReceive(s_events, &e, 0) == pdTRUE) apply(d, e);
+#if CONFIG_IDF_TARGET_ESP32S3
+        if (power::takeRequest()) powerAsk(d);
+#endif
         followLibrary(d);
         // From the network: a player switched our SYNC, or the mixer's fader start.
         if (const int rs = prolink::takeRemoteSync()) { d.sync = rs == 1; if (d.sync) d.alignNext = d.playing; }
@@ -1414,6 +1456,9 @@ static void audioTask(void*)
 //   forwards a controller plugged into the workstation)
 static void serialKeysTask(void*)
 {
+    // (Not on the S3 build: its console is the chip's own USB port. The USB driver made the logs
+    // block whenever no computer read the port, freezing the screen task, and polled stdin
+    // got nothing; long-press MENU opens the touch test there instead.)
     uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0);
 #if CONFIG_IDF_TARGET_ESP32
     // On the A1S, GPIO 3 comes up as a plain GPIO with UART0's RX not connected to it,
@@ -1438,6 +1483,7 @@ static void serialKeysTask(void*)
         case 'k': e.type = deck::Type::KeyLock; break;
         case 's': e.type = deck::Type::Sync; break;
         case 'v': ui::togglePhaseView(); continue;
+        case 'C': lvgl_port_lock(0); ui::touchTest(); lvgl_port_unlock(); continue;   // crosshairs; the log shows each tap
         case 'n': onUiSeek(0.5f); continue;   // needle search to the middle (test)
         case '!': case '@': case '#': case '$': case '%': case '^': case '&': case '*': {
             static const char kHot[] = "!@#$%^&*";               // shift + 1..8 = hot cue A..H
@@ -1524,6 +1570,9 @@ extern "C" void app_main(void)
     s_select   = xQueueCreate(8, sizeof(Pick));
     s_seekReq  = xQueueCreate(1, sizeof(float));
     s_report   = xQueueCreate(1, sizeof(Report));
+#if CONFIG_IDF_TARGET_ESP32S3
+    power::begin();   // first: releases the pins held through a power-off
+#endif
     // Screen first, so there's a splash instead of a blank panel while the
     // rest starts (touch comes later: it needs the codec's I2C bus).
     ui::splash();
@@ -1553,8 +1602,12 @@ extern "C" void app_main(void)
     xSemaphoreTake(s_audioUp, portMAX_DELAY);  // the screen's touch shares the codec's I2C bus
     ui::begin(s_stream, onUiEvent, onUiSelect, onUiSeek, [] { prolink::requestMaster(); });
     ui::onVinylTap([] { vinyl::cycleMode(); });
+#if CONFIG_IDF_TARGET_ESP32S3
+    ui::onPowerOff([] { power::confirm(); });      // OK touched on the "Power off?" dialog
+#endif
     as5600::begin(onUiEvent, audio_out::i2cBus());   // jog encoder: I2C on pins 3/5, else analog on pin 7 (core 0)
     panel_gpio::begin(onUiEvent);                    // CUE/PLAY on GPIO 24/25, pitch pot on 22
+    battery::begin();                                // after panel_gpio: they share ADC1 (no-op off the S3)
     xTaskCreatePinnedToCore(reporterTask, "report", 6144, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore(serialKeysTask, "keys", 3072, nullptr, 2, nullptr, 0);
     ESP_LOGI(TAG, "memory free: internal %u KB (largest %u KB), PSRAM %u KB",

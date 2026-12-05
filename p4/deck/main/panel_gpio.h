@@ -6,6 +6,7 @@
 // pitch slide pot's wiper on an ADC pin. A task on core 0 turns them into the
 // same deck::Events the DJ2Go sends (Cue, PlayPause, TempoFader).
 #include "deck_event.h"
+#include "esp_adc/adc_oneshot.h"
 
 namespace panel_gpio {
 using EventFn = void (*)(const deck::Event&);
@@ -22,4 +23,7 @@ struct Stats {
     bool adc;              // false if the ADC didn't start
 };
 Stats stats();
+// The ADC unit, created on first use and shared (the battery gauge reads ADC1 too; a unit can
+// only be created once). nullptr if it can't start.
+adc_oneshot_unit_handle_t adcUnit(adc_unit_t unit);
 } // namespace panel_gpio

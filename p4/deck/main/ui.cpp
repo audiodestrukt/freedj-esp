@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <atomic>
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -12,6 +13,8 @@
 #include "display.h"
 #include "esp_heap_caps.h"
 #include "esp_app_desc.h"
+#include "audio_out.h"
+#include "battery.h"
 #include "library.h"
 #include "rekordbox.h"
 #include "stream.h"
@@ -106,6 +109,7 @@ static Fn       s_onMaster;
 static Fn       s_onVinyl;
 static lv_obj_t* s_vinyl;          // timecode chip, left of Q; shown only with a USB audio input
 static int      s_nameW;           // the name's width without it
+static lv_obj_t* s_batt;           // battery chip, left of Q; shown only with a battery (the S3 build)
 
 static lv_obj_t *s_name, *s_state, *s_time, *s_remain, *s_tempo, *s_key, *s_sync, *s_bpm, *s_quant;
 static lv_obj_t *s_barsMem, *s_barsHot;   // XDJ "Bars" countdowns
@@ -126,6 +130,17 @@ static uint16_t* s_ovBuf;            // kOvW x kOvH RGB565, PSRAM; redrawn when 
 static std::vector<lv_obj_t*> s_rows;
 static uint32_t s_listGen = 0xFFFFFFFF;   // library generation the rows show
 static lv_obj_t* s_toast;                 // "Reading USB…" etc., on the top layer
+// Power-off dialog: the state is set from any task, the widgets follow it in refresh().
+static std::atomic<bool> s_dlgOpen{false}, s_dlgOk{false};
+static uint32_t s_dlgSince;               // lv_tick when it opened (auto-cancel)
+static constexpr uint32_t kDlgTimeoutMs = 10000;
+static lv_obj_t *s_dlg, *s_dlgCancel, *s_dlgOkBtn;
+static Fn s_onPowerOff;
+// Volume panel (MENU): a slider over the middle of the screen; MENU again, a tap beside it, or
+// 5 s untouched closes it, and the level is saved then.
+static lv_obj_t *s_volPanel, *s_volSlider, *s_volLabel, *s_menuKey;
+static uint32_t s_volTouched;
+static constexpr uint32_t kVolTimeoutMs = 5000;
 
 // Scrolling waveform: playhead fixed in the middle, track moves right to
 // left. Shown while playing, unless the list was used in the last few
@@ -223,7 +238,8 @@ static lv_obj_t* key(lv_obj_t* parent, const char* text, const char* caption, in
         lv_label_set_text(c, caption);
         lv_obj_align(c, LV_ALIGN_CENTER, 0, kKeyCapDY);
     }
-    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_set_ext_click_area(b, 4);   // a fingertip at the screen's bottom edge reads y 239, below the key
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_SHORT_CLICKED, nullptr);   // not after a long press
     else lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);    // not built yet: drawn, dimmed
     return b;
 }
@@ -504,6 +520,201 @@ static void updateToast()
     wasScanning = p.scanning;
 }
 
+static void onDlgOk(lv_event_t*) { s_dlgOk = true; s_dlgOpen = false; if (s_onPowerOff) s_onPowerOff(); }
+static void onDlgCancel(lv_event_t*) { s_dlgOpen = false; }
+
+// Full-screen dim layer with a centred box: "Power off?", the hint, CANCEL and OK.
+static void buildPowerDialog()
+{
+    s_dlg = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_dlg, display::W, display::H);
+    lv_obj_set_pos(s_dlg, 0, 0);
+    lv_obj_set_style_radius(s_dlg, 0, 0);
+    lv_obj_set_style_border_width(s_dlg, 0, 0);
+    lv_obj_set_style_bg_color(s_dlg, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_dlg, LV_OPA_70, 0);
+    lv_obj_set_scrollable(s_dlg, false);
+    lv_obj_set_clickable(s_dlg, true);            // swallows touches behind it
+
+    lv_obj_t* box = lv_obj_create(s_dlg);
+    lv_obj_set_size(box, display::W * 3 / 4, display::H / 2);
+    lv_obj_center(box);
+    lv_obj_set_style_bg_color(box, kPanel, 0);
+    lv_obj_set_style_border_color(box, kDim, 0);
+    lv_obj_set_style_border_width(box, 1, 0);
+    lv_obj_set_style_radius(box, 8, 0);
+    lv_obj_set_scrollable(box, false);
+
+    lv_obj_t* t = label(box, &FONT_TEMPO, kText);
+    lv_label_set_text(t, "Power off?");
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_t* h = label(box, &FONT_SMALL, kDim);
+    lv_label_set_text(h, "jog to choose, PLAY to confirm");
+    lv_obj_align_to(h, t, LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
+
+    auto button = [&](const char* text, lv_align_t a, bool ok) {
+        lv_obj_t* b = label(box, &FONT_NAME, kText);
+        lv_label_set_text(b, text);
+        lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(b, 6, 0);
+        lv_obj_set_style_pad_ver(b, 8, 0);
+        lv_obj_set_width(b, display::W * 3 / 4 / 2 - 24);
+        lv_obj_align(b, a, 0, 0);
+        lv_obj_set_ext_click_area(b, 6);
+        lv_obj_set_clickable(b, true);
+        lv_obj_add_event_cb(b, ok ? onDlgOk : onDlgCancel, LV_EVENT_CLICKED, nullptr);
+        return b;
+    };
+    s_dlgCancel = button("CANCEL", LV_ALIGN_BOTTOM_LEFT, false);
+    s_dlgOkBtn = button("OK", LV_ALIGN_BOTTOM_RIGHT, true);
+    lv_obj_set_hidden(s_dlg, true);
+}
+
+static void refreshPowerDialog()
+{
+    static bool shownOpen = false, shownOk = true;
+    const bool open = s_dlgOpen, ok = s_dlgOk;
+    if (open && !shownOpen) s_dlgSince = lv_tick_get();
+    if (open && lv_tick_elaps(s_dlgSince) > kDlgTimeoutMs) { s_dlgOpen = false; return; }
+    if (open != shownOpen) lv_obj_set_hidden(s_dlg, !open);
+    if (open && (ok != shownOk || !shownOpen)) {
+        lv_obj_set_style_bg_color(s_dlgCancel, ok ? kBg : kBlue, 0);
+        lv_obj_set_style_text_color(s_dlgCancel, ok ? kDim : kText, 0);
+        lv_obj_set_style_bg_color(s_dlgOkBtn, ok ? lv_color_hex(0xE0453A) : kBg, 0);
+        lv_obj_set_style_text_color(s_dlgOkBtn, ok ? kText : kDim, 0);
+    }
+    shownOpen = open; shownOk = ok;
+}
+
+void showPowerDialog() { s_dlgOk = false; s_dlgOpen = true; }
+void closePowerDialog() { s_dlgOpen = false; }
+bool powerDialogShown() { return s_dlgOpen; }
+void powerDialogMove(int dir) { if (dir) s_dlgOk = dir > 0; }
+bool powerDialogOk() { return s_dlgOk; }
+void onPowerOff(Fn fn) { s_onPowerOff = fn; }
+
+// Touch test: crosshairs at known points on the top layer (the touch log shows where each tap
+// lands). Serial key 'T' toggles it.
+void touchTest()   // on the LVGL task (MENU long press) or with its lock held
+{
+    static lv_obj_t* layer;
+    if (layer) { lv_obj_delete_async(layer); layer = nullptr; return; }   // may be its own event
+    layer = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(layer, display::W, display::H);
+    lv_obj_set_pos(layer, 0, 0);
+    lv_obj_set_style_radius(layer, 0, 0);
+    lv_obj_set_style_border_width(layer, 0, 0);
+    lv_obj_set_style_pad_all(layer, 0, 0);
+    lv_obj_set_style_bg_color(layer, lv_color_black(), 0);
+    lv_obj_set_scrollable(layer, false);
+    lv_obj_set_clickable(layer, true);
+    const int pts[][2] = {{20, 20}, {display::W - 20, 20}, {display::W / 2, display::H / 2},
+                          {20, display::H - 20}, {display::W - 20, display::H - 20}};
+    for (auto& p : pts) {
+        lv_obj_t* h = lv_obj_create(layer);
+        lv_obj_remove_style_all(h);
+        lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(h, kGold, 0);
+        lv_obj_set_size(h, 21, 1); lv_obj_set_pos(h, p[0] - 10, p[1]);
+        lv_obj_t* v = lv_obj_create(layer);
+        lv_obj_remove_style_all(v);
+        lv_obj_set_style_bg_opa(v, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(v, kGold, 0);
+        lv_obj_set_size(v, 1, 21); lv_obj_set_pos(v, p[0], p[1] - 10);
+        lv_obj_t* l = label(layer, &lv_font_montserrat_12, kDim);
+        lv_label_set_text_fmt(l, "%d,%d", p[0], p[1]);
+        lv_obj_set_pos(l, p[0] < display::W / 2 ? p[0] + 6 : p[0] - 50, p[1] < display::H / 2 ? p[1] + 6 : p[1] - 20);
+    }
+    // a long press anywhere closes it
+    lv_obj_add_event_cb(layer, [](lv_event_t*) { touchTest(); }, LV_EVENT_LONG_PRESSED, nullptr);
+}
+
+static void volShow(bool on)
+{
+    if (on == !lv_obj_is_hidden(s_volPanel)) return;
+    lv_obj_set_hidden(s_volPanel, !on);
+    lv_obj_set_style_bg_color(s_menuKey, on ? kBlue : kKeyFace, 0);
+    if (on) {
+        lv_slider_set_value(s_volSlider, audio_out::volume(), LV_ANIM_OFF);
+        lv_label_set_text_fmt(s_volLabel, "VOLUME  %d", audio_out::volume());
+        s_volTouched = lv_tick_get();
+    } else {
+        audio_out::saveVolume();
+    }
+}
+
+static void onMenuKey(lv_event_t*) { volShow(lv_obj_is_hidden(s_volPanel)); }
+
+static void onVolSlider(lv_event_t*)
+{
+    const int v = lv_slider_get_value(s_volSlider);
+    audio_out::setVolume(v);
+    lv_label_set_text_fmt(s_volLabel, "VOLUME  %d", v);
+    s_volTouched = lv_tick_get();
+}
+
+// Over everything above the keys (MENU stays reachable); a tap beside the box closes it.
+static void buildVolume()
+{
+    s_volPanel = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_volPanel, display::W, kKeyY);
+    lv_obj_set_pos(s_volPanel, 0, 0);
+    lv_obj_set_style_radius(s_volPanel, 0, 0);
+    lv_obj_set_style_border_width(s_volPanel, 0, 0);
+    lv_obj_set_style_bg_color(s_volPanel, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_volPanel, LV_OPA_50, 0);
+    lv_obj_set_scrollable(s_volPanel, false);
+    lv_obj_set_clickable(s_volPanel, true);
+    lv_obj_add_event_cb(s_volPanel, [](lv_event_t* e) {
+        if (lv_event_get_target(e) == s_volPanel) volShow(false);
+    }, LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_t* box = lv_obj_create(s_volPanel);
+    lv_obj_set_size(box, display::W - 2 * kMargin, kKeyY / 2);
+    lv_obj_center(box);
+    lv_obj_set_style_bg_color(box, kPanel, 0);
+    lv_obj_set_style_border_color(box, kDim, 0);
+    lv_obj_set_style_border_width(box, 1, 0);
+    lv_obj_set_style_radius(box, 8, 0);
+    lv_obj_set_scrollable(box, false);
+
+    s_volLabel = label(box, &FONT_TEMPO, kText);
+    lv_obj_align(s_volLabel, LV_ALIGN_TOP_MID, 0, 0);
+    s_volSlider = lv_slider_create(box);
+    lv_slider_set_range(s_volSlider, 0, 100);
+    lv_obj_set_width(s_volSlider, display::W - 2 * kMargin - 60);
+    lv_obj_set_height(s_volSlider, 14);
+    lv_obj_align(s_volSlider, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_obj_set_ext_click_area(s_volSlider, 16);           // the knob is easy to miss on 2.8"
+    lv_obj_set_style_bg_color(s_volSlider, kDimBlue, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_volSlider, kBlue, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_volSlider, kText, LV_PART_KNOB);
+    lv_obj_add_event_cb(s_volSlider, onVolSlider, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_set_hidden(s_volPanel, true);
+}
+
+static void refreshVolume()
+{
+    if (lv_obj_is_hidden(s_volPanel)) return;
+    if (lv_obj_has_state(s_volSlider, LV_STATE_PRESSED)) s_volTouched = lv_tick_get();
+    else if (lv_tick_elaps(s_volTouched) > kVolTimeoutMs) volShow(false);
+}
+
+// The optional chips left of Q (battery, then timecode), and the name up to the leftmost shown.
+static void layoutChips()
+{
+    lv_obj_t* right = s_quant;
+    for (lv_obj_t* c : {s_batt, s_vinyl}) {
+        if (lv_obj_is_hidden(c)) continue;
+        lv_obj_align_to(c, right, LV_ALIGN_OUT_LEFT_MID, -kChipGap, 0);
+        lv_obj_update_layout(c);
+        right = c;
+    }
+    const int w = right == s_quant ? s_nameW : lv_obj_get_x(right) - kMargin - kChipGap;
+    lv_obj_set_width(s_name, w < s_nameW ? w : s_nameW);
+}
+
 static void build()
 {
     lv_obj_t* scr = lv_screen_active();
@@ -529,8 +740,14 @@ static void build()
     lv_obj_align_to(s_sync, s_key, LV_ALIGN_OUT_LEFT_MID, -kChipGap, 0);
     s_quant = chip(scr, "Q", onQuantTap);
     lv_obj_align_to(s_quant, s_sync, LV_ALIGN_OUT_LEFT_MID, -kChipGap, 0);
+    s_batt = label(scr, &FONT_CHIP, kDim);
+    lv_obj_set_style_bg_opa(s_batt, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_batt, kPanel, 0);
+    lv_obj_set_style_radius(s_batt, 4, 0);
+    lv_obj_set_style_pad_hor(s_batt, kChipPadH, 0);
+    lv_obj_set_style_pad_ver(s_batt, kChipPadV, 0);
+    lv_obj_set_hidden(s_batt, true);
     s_vinyl = chip(scr, "ABS", [](lv_event_t*) { if (s_onVinyl) s_onVinyl(); });
-    lv_obj_align_to(s_vinyl, s_quant, LV_ALIGN_OUT_LEFT_MID, -kChipGap, 0);
     lv_obj_add_flag(s_vinyl, LV_OBJ_FLAG_HIDDEN);
     // DOTS only truncates a label with a fixed height; without one a long
     // name wraps onto the time counter.
@@ -550,7 +767,7 @@ static void build()
 
     s_range = label(scr, &FONT_SMALL, kDim);
     lv_obj_align(s_range, LV_ALIGN_TOP_RIGHT, kRangeDX, kRangeY);
-    lv_obj_set_ext_click_area(s_range, 10);
+    lv_obj_set_ext_click_area(s_range, 4);     // 10 reached up into the KEY chip's (taps meant for KEY cycled the range)
     lv_obj_add_flag(s_range, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_range, [](lv_event_t*) { send(deck::Type::TempoRange, true); }, LV_EVENT_SHORT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_range, [](lv_event_t*) { send(deck::Type::TempoReset, true); }, LV_EVENT_LONG_PRESSED, nullptr);
@@ -597,12 +814,16 @@ static void build()
     lv_obj_set_pos(s_toast, kMargin, kToastY);
     lv_obj_set_hidden(s_toast, true);
 
+    buildVolume();
+    buildPowerDialog();
+
     buildPads(scr);
-    // The XDJ's touch keys. TAG LIST, INFO and MENU aren't built yet.
+    // The XDJ's touch keys. TAG LIST and INFO aren't built yet; MENU is the volume for now.
     s_browseKey  = key(scr, "BROWSE",   "SEARCH",    0, 5, onBrowseKey);
     key(scr, "TAG LIST", "",          1, 5, nullptr);
     key(scr, "INFO",     "LINK INFO", 2, 5, nullptr);
-    key(scr, "MENU",     "UTILITY",   3, 5, nullptr);
+    s_menuKey    = key(scr, "MENU",     "VOLUME",    3, 5, onMenuKey);
+    lv_obj_add_event_cb(s_menuKey, [](lv_event_t*) { touchTest(); }, LV_EVENT_LONG_PRESSED, nullptr);   // touch test
     s_performKey = key(scr, "PERFORM",  "",          4, 5, onPerformKey);
     setView(View::Play);
 }
@@ -890,6 +1111,8 @@ static void refresh(lv_timer_t*)
     taskEXIT_CRITICAL(&s_mux);
     const State& o = s_shown;
     char buf[32];
+    refreshPowerDialog();
+    refreshVolume();
 
     if (s_first || strcmp(s.name, o.name) || s.loading != o.loading || s.loaded != o.loaded)
         lv_label_set_text(s_name, s.loading ? "loading..." : s.loaded ? s.name : "no track loaded");
@@ -942,7 +1165,6 @@ static void refresh(lv_timer_t*)
         // THRU: blue (the input is on the output).
         if (!s.vinylMode) {
             lv_obj_add_flag(s_vinyl, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_width(s_name, s_nameW);
         } else {
             static const char* kText[] = {"", "ABS", "REL", "INT", "THRU"};
             lv_label_set_text(s_vinyl, kText[s.vinylMode]);
@@ -952,9 +1174,31 @@ static void refresh(lv_timer_t*)
             lv_obj_set_style_bg_color(s_vinyl, on ? c : kPanel, 0);
             lv_obj_set_style_text_color(s_vinyl, on ? kBg : s.vinylMode == 3 ? kDim : kGreen, 0);
             lv_obj_remove_flag(s_vinyl, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_update_layout(s_vinyl);
-            const int w = lv_obj_get_x(s_vinyl) - kMargin - kChipGap;
-            lv_obj_set_width(s_name, w < s_nameW ? w : s_nameW);
+        }
+        layoutChips();
+    }
+    {
+        // Battery: level symbol + %, or a bolt while charging (green). Orange under 30 %, red
+        // under 15 %. Redrawn only when the text or colour changes (the gauge updates every 2 s).
+        static int shownPct = -2;
+        static bool shownChg = false;
+        const battery::Reading b = battery::read();
+        if (s_first || b.pct != shownPct || b.charging != shownChg) {
+            if (b.pct < 0) {
+                lv_obj_set_hidden(s_batt, true);
+            } else {
+                const char* sym = b.charging ? LV_SYMBOL_CHARGE
+                                : b.pct >= 90 ? LV_SYMBOL_BATTERY_FULL : b.pct >= 60 ? LV_SYMBOL_BATTERY_3
+                                : b.pct >= 35 ? LV_SYMBOL_BATTERY_2 : b.pct >= 10 ? LV_SYMBOL_BATTERY_1
+                                : LV_SYMBOL_BATTERY_EMPTY;
+                snprintf(buf, sizeof buf, "%s %d%%", sym, b.pct);
+                lv_label_set_text(s_batt, buf);
+                lv_obj_set_style_text_color(s_batt, b.charging ? kGreen : b.pct < 15 ? lv_color_hex(0xE0453A)
+                                                    : b.pct < 30 ? kOrange : kDim, 0);
+                lv_obj_set_hidden(s_batt, false);
+            }
+            layoutChips();
+            shownPct = b.pct; shownChg = b.charging;
         }
     }
     if (s_first || s.keylock != o.keylock) {

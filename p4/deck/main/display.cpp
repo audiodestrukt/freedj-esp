@@ -91,8 +91,21 @@ static void beginTouch()
     // through an event group (handled by the FreeRTOS timer task), which cost
     // ~25 % of a core while the waveform scrolled.
     tc.int_gpio_num = GPIO_NUM_NC;
+#if CONFIG_IDF_TARGET_ESP32S3
+    // The Freenove board: the same rotation, done here, then its calibration (board header).
+    tc.process_coordinates = [](esp_lcd_touch_handle_t, uint16_t* x, uint16_t* y, uint16_t*, uint8_t* n, uint8_t) {
+        const float* k = board::TOUCH_CAL;
+        for (int i = 0; i < *n; i++) {
+            const float sx = (float)(PANEL_W - y[i]), sy = (float)x[i];   // mirror y, swap
+            const float cx = k[0] * sx + k[1] * sy + k[2], cy = k[3] * sx + k[4] * sy + k[5];
+            x[i] = (uint16_t)(cx < 0 ? 0 : cx > W - 1 ? W - 1 : cx);
+            y[i] = (uint16_t)(cy < 0 ? 0 : cy > H - 1 ? H - 1 : cy);
+        }
+    };
+#else
     tc.flags.swap_xy = 1;       // landscape; mirror runs before the swap, so
     tc.flags.mirror_y = 1;      // raw y (screen x) is flipped to match the panel
+#endif
     if (esp_lcd_touch_new_i2c_ft5x06(io, &tc, &s_touch) != ESP_OK) {
         ESP_LOGW(TAG, "FT6336U not answering — check CTP_SDA/SCL/RST wires");
         s_touch = nullptr;
@@ -229,10 +242,34 @@ void addTouch()
         lvgl_port_touch_cfg_t tc = {};
         tc.disp = s_disp;
         tc.handle = s_touch;
-        lvgl_port_add_touch(&tc);
+        lv_indev_t* in = lvgl_port_add_touch(&tc);
+        // Every press and release in the log: the screen point and what it hit (a label's text,
+        // or its parent's first label for a button), to check the touch lines up with the panel.
+        if (in) lv_indev_add_event_cb(in, [](lv_event_t* e) {
+            lv_indev_t* in = (lv_indev_t*)lv_event_get_target(e);
+            lv_point_t p;
+            lv_indev_get_point(in, &p);
+            lv_obj_t* o = lv_indev_get_active_obj();
+            const char* what = "-";
+            if (o && lv_obj_check_type(o, &lv_label_class)) what = lv_label_get_text(o);
+            else if (o && lv_obj_get_child_count(o) && lv_obj_check_type(lv_obj_get_child(o, 0), &lv_label_class))
+                what = lv_label_get_text(lv_obj_get_child(o, 0));
+            else if (o) what = o == lv_screen_active() ? "(screen)" : "(object)";
+            ESP_LOGI(TAG, "touch %s %3d,%3d  %s", lv_event_get_code(e) == LV_EVENT_PRESSED ? "down" : "up  ",
+                     (int)p.x, (int)p.y, what);
+        }, LV_EVENT_PRESSED, nullptr);
     }
 }
 
 void backlight(bool on) { if constexpr (board::LCD_BL != GPIO_NUM_NC) gpio_set_level(board::LCD_BL, on); }
+
+void sleep()
+{
+    backlight(false);
+    if (!s_panel) return;
+    lvgl_port_lock(0);                       // no flush while the panel goes to sleep
+    esp_lcd_panel_disp_on_off(s_panel, false);
+    esp_lcd_panel_disp_sleep(s_panel, true);
+}
 
 } // namespace display

@@ -6,10 +6,15 @@ set(srcs "main.cpp" "audio_out.cpp" "sd.cpp" "library.cpp" "stream.cpp" "display
          "../../../src/wsola.cpp" "../../../src/timecode.cpp"
          "../../../src/dj2go.cpp" "../../../src/xdj_midi.cpp" "../../../src/deck_event.cpp")
 set(requires esp_timer esp_adc esp_driver_i2s esp_driver_i2c esp_driver_gpio esp_driver_sdmmc esp_driver_spi
-             esp_driver_uart esp_lcd fatfs sdmmc esp_event esp_app_format)
-if(IDF_TARGET STREQUAL "esp32")
+             esp_driver_uart esp_lcd fatfs sdmmc esp_event esp_app_format nvs_flash)
+if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s3")
     # ESP32-A1S Audio Kit (sdkconfig.defaults.a1s): no USB host, no Ethernet.
+    # Freenove ESP32-S3 Display (sdkconfig.defaults.s3fnk): no Ethernet; USB host later.
     list(APPEND srcs "a1s_stubs.cpp")
+    if(IDF_TARGET STREQUAL "esp32s3")
+        list(APPEND srcs "power.cpp" "battery.cpp")   # PLAY held 3 s: deep sleep; battery gauge + charging
+        list(APPEND requires esp_driver_usb_serial_jtag)
+    endif()
 else()
     list(APPEND srcs "usb_midi.cpp" "net.cpp" "prolink.cpp" "usb_stick.cpp" "usb_audio.cpp")
     list(APPEND requires usb esp_eth esp_netif lwip)
