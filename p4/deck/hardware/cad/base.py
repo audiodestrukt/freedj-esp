@@ -37,10 +37,10 @@ def part():
     # floor); a shallow pocket under each header column takes the solder tails
     import jog
     jx, jy = M.JOG_C
-    for x, y in M.ENC_HOLES:
+    for x, y in ([] if M.NOBOARD else M.ENC_HOLES):   # no board: it hangs from the shell
         standoffs.append(Pos(jx + x, jy + y, M.BASE_T - 1) * Cylinder(ENC_BOSS_D / 2, M.ENC_STANDOFF + 1, align=C))
         cuts.append(Pos(jx + x, jy + y, 0.6) * Cylinder(M.M3_INSERT_BORE / 2, M.ENC_Z, align=C))
-    for x, y, ln in jog.tail_slots():
+    for x, y, ln in ([] if M.NOBOARD else jog.tail_slots()):
         # 1.5 deep into the plate, and up through any boss it meets (notches the top-right one)
         cuts.append(Pos(jx + x, jy + y, M.BASE_T - 1.5) * Box(2.0, ln, 1.5 + M.ENC_STANDOFF + 0.5, align=C))
     return p.fuse(*standoffs).cut(*cuts)

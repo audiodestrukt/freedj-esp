@@ -11,6 +11,17 @@ playing (see the README's *Audio health* section). Unless noted, it's
 the panel**, so they read high. From 2026-10-31 on, "screen fps" counts
 frames LVGL actually rendered and flushed.
 
+## 2026-12-04: CAD: cyd decks (screen with its own ESP32, no main board)
+
+- Variants `cyd-flat` / `cyd-angled`: the compact (A1S-size) deck around the ESP32-2432S028
+  2.8" screen, holes 78 × 42 (was 76.08 × 44 on the MSP2834). No main board: no standoffs,
+  vents or port openings.
+- AS5600 hangs from the shell (`encoder_mount.stl`): two posts beside the bearing boss, M3 × 20
+  countersunk from the jog well floor; encoder on 4 pads, same 1.1 mm air gap. Mount 1 mm under
+  the boss, plate 0.5 mm over the header plugs; prints as it sits.
+- USB-C panel-mount extension in the rear wall, centred, on a 3 mm pad (sizes are typical:
+  measure). 0 clashes for the mount and socket in both; all 8 variants build watertight.
+
 ## 2026-11-24: timecode vinyl: back-cueing and reverse fixed (from freedj-3000's DVS)
 
 freedj-3000's DVS runs these rules (ported from here), and on a turntable

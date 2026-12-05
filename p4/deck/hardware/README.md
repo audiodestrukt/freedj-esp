@@ -37,6 +37,18 @@ rings, knobs, fit gauges) are in `cad/build/common/`. `python3 build_all.py` bui
 | `p4-2.8in-flat` | P4 dev kit | 2.8" | flat | 160 × 175.4 × 38 |
 | `a1s-angled` | A1S Audio Kit | 2.8" | 12° bezel | 140 × 154.1 × 32–44.3 |
 | `a1s-flat` | A1S Audio Kit | 2.8" | flat | 140 × 155.4 × 32 |
+| `cyd-angled` | none (the screen's own ESP32) | 2.8" ESP32-2432S028 | 12° bezel | 140 × 154.1 × 32–43.7 |
+| `cyd-flat` | none (the screen's own ESP32) | 2.8" ESP32-2432S028 | flat | 140 × 155.4 × 32 |
+
+**The cyd decks** are the compact deck around the 2.8" "Cheap Yellow Display" (ESP32-2432S028),
+whose own ESP32 runs everything: no main board inside. Screen holes 78 × 42 (M2.5 × 5). The
+AS5600 hangs from the shell on `encoder_mount.stl`: two posts come down either side of the
+bearing boss, and an M3 × 20 countersunk screw from the jog well floor (under the platter) goes
+down each into the mount; the encoder screws up into the mount's pads (4 × M2.5 × 8), chip
+under the shaft at the same 1.1 mm gap. A USB-C panel-mount extension goes in the rear wall
+(centred, 2 × M3 into a thickened pad). **Measure before printing**: the extension's opening
+and screw spacing (`USBC_PANEL`, `USBC_HOLES`, typical values now) and the glass position on
+the screen's board (taken as centred).
 
 Pick one for any script with `FREEDJ_VARIANT=<name>` (the older `FREEDJ_BOARD`,
 `FREEDJ_SCREEN` and `FREEDJ_CONFIG` still work). Options on top of a variant change file names

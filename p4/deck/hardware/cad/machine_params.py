@@ -23,6 +23,8 @@ VARIANTS = {   # name: (board, screen, config)
     "p4-4in-angled": ("p4", "4", "angled"), "p4-4in-flat": ("p4", "4", "flat"),
     "p4-2.8in-angled": ("p4", "2.8", "angled"), "p4-2.8in-flat": ("p4", "2.8", "flat"),
     "a1s-angled": ("a1s", "2.8", "angled"), "a1s-flat": ("a1s", "2.8", "flat"),
+    # no main board: the 2.8" with its own ESP32 (ESP32-2432S028) runs the deck
+    "cyd-angled": ("none", "cyd", "angled"), "cyd-flat": ("none", "cyd", "flat"),
 }
 if "FREEDJ_VARIANT" in os.environ:
     _v = os.environ["FREEDJ_VARIANT"]
@@ -31,18 +33,28 @@ if "FREEDJ_VARIANT" in os.environ:
         os.environ[_k] = _x   # so subprocesses and late imports agree
 CONFIG = os.environ.get("FREEDJ_CONFIG", "angled")
 assert CONFIG in ("angled", "flat"), CONFIG
-# Screen, picked by FREEDJ_SCREEN: "4" (MSP4031, 480x320) or "2.8" (MSP2834, 320x240).
+# Screen, picked by FREEDJ_SCREEN: "4" (MSP4031, 480x320), "2.8" (MSP2834, 320x240) or "cyd"
+# (a 2.8" 320x240 on a board with its own ESP32, ESP32-2432S028: the same size of glass, a
+# different hole pattern).
 # The 2.8" only changes the depth (the bezel is shorter); width and height come from the jog.
-# Main board, picked by FREEDJ_BOARD: "p4" (Waveshare ESP32-P4 dev kit, devboard.py) or
+# Main board, picked by FREEDJ_BOARD: "p4" (Waveshare ESP32-P4 dev kit, devboard.py),
 # "a1s" (AI-Thinker ESP32-A1S Audio Kit, a1s_board.py): the compact deck, always with the
-# 2.8", an 80 mm platter and no USB-A stick slot or RCA jacks (the A1S has its own jacks).
+# 2.8", an 80 mm platter and no USB-A stick slot or RCA jacks (the A1S has its own jacks),
+# or "none" (noboard.py): the compact deck around the cyd screen, whose own ESP32 runs it;
+# the AS5600 hangs from the shell (encoder_mount.py) and a USB-C panel socket is in the rear wall.
 BOARD = os.environ.get("FREEDJ_BOARD", "p4")
-assert BOARD in ("p4", "a1s"), BOARD
-A1S = BOARD == "a1s"
-SCREEN = os.environ.get("FREEDJ_SCREEN", "2.8" if A1S else "4")
-assert SCREEN in ("4", "2.8"), SCREEN
-assert not A1S or SCREEN == "2.8", "the A1S deck is built around the 2.8\""
-VARIANT = f"{BOARD}-{CONFIG}" if A1S else f"{BOARD}-{SCREEN}in-{CONFIG}"
+assert BOARD in ("p4", "a1s", "none"), BOARD
+NOBOARD = BOARD == "none"
+A1S = BOARD in ("a1s", "none")     # the compact deck (sizes, jog, pot); NOBOARD for what differs
+SCREEN = os.environ.get("FREEDJ_SCREEN", "cyd" if NOBOARD else "2.8" if A1S else "4")
+assert SCREEN in ("4", "2.8", "cyd"), SCREEN
+assert not A1S or SCREEN != "4", "the A1S deck is built around a 2.8\""
+assert NOBOARD == (SCREEN == "cyd"), "the cyd screen goes in the deck with no main board, and only it"
+SCREEN_NAME = {"4": '4"', "2.8": '2.8"', "cyd": '2.8" ESP32-2432S028'}[SCREEN]
+if NOBOARD:
+    VARIANT = f"cyd-{CONFIG}"
+else:
+    VARIANT = f"{BOARD}-{CONFIG}" if A1S else f"{BOARD}-{SCREEN}in-{CONFIG}"
 assert VARIANT in VARIANTS, VARIANT
 OUT = os.path.join("build", VARIANT)      # this variant's parts and assemblies
 COMMON = os.path.join("build", "common")  # parts that are the same in every variant
@@ -84,6 +96,25 @@ if SCREEN == "4":
     SCREEN_BOSS_D = 6.8          # bosses on the 4 holes, down to the board; must clear the glass edge (3.7 mm away)
     SCREEN_PILOT = (2.5, 6.0)    # M3 thread-forming screws for plastic: pilot diameter, depth from the board face
     SCREEN_SCREW = 3.0
+elif SCREEN == "cyd":
+    # ESP32-2432S028 ("Cheap Yellow Display"): 86 x 50 board, 4 x 3.2 mm holes 4 mm in from the
+    # edges (78 x 42 apart, centred on the board), the ESP32 module, SD, USB and JST plugs on the
+    # back. The panel is the same 2.8" ILI9341 class as the MSP2834, so the glass and active area
+    # are its numbers; the glass is taken as centred on the board (MEASURE: glass end to board
+    # end, both ends; if they differ, LCD_PCB_DX = LCD_HOLES_DX = (far - near) / 2 toward the far end).
+    LCD_ACTIVE = (57.60, 43.20)
+    LCD_AA_DX = 41.0 - 38.1
+    GLASS = (69.20, 50.00)
+    CTP_T, CTP_TAPE, TFT_T, TAPE_T = 1.0, 0.5, 2.3, 0.5    # resistive film + panel: about 4.3 mm
+    LCD_PCB = (86.0, 50.0, 1.6)
+    LCD_PCB_DX = 0.0
+    LCD_HOLES = (78.0, 42.0)
+    LCD_HOLES_DX = 0.0
+    LCD_HEADER_X = 2.0           # no header; the JST / USB end stands in for it in the clash checks
+    LCD_DEPTH = 14.28            # the ESP32 module and plugs are under 14 mm; kept as the MSP2834's
+    SCREEN_BOSS_D = 5.6          # holes 4.4 mm past the glass ends: 1.6 mm clear
+    SCREEN_PILOT = (2.2, 5.0)    # M2.5 thread-forming
+    SCREEN_SCREW = 2.5
 else:
     # LCDwiki MSP2834 (sold as Hosyond 2.8" IPS capacitive): ILI9341V, FT6336G touch.
     # lcdwiki.com/res/MSP2833_MSP2834/2.8inch_SPI_Module_MSP2834_Size.pdf. Measured from
@@ -309,7 +340,9 @@ BRAND_V = 9.0                # "FREEDJ", left of the screen near the bend
 
 def board_module():
     """The main board's module: devboard (P4) or a1s_board, same interface."""
-    if A1S:
+    if NOBOARD:
+        import noboard as b
+    elif A1S:
         import a1s_board as b
     else:
         import devboard as b
@@ -323,3 +356,27 @@ def face_loc():
 def place(solid, frm: Location, onto: Location):
     """Snap a part so its mate `frm` (local frame) coincides with world `onto`."""
     return (onto * frm.inverse()) * solid
+
+# No main board (FREEDJ_BOARD=none): the AS5600 hangs from the shell, not the base plate.
+# A printed mount (encoder_mount.py) holds it chip up at the same height (ENC_Z); two posts
+# come down from the top either side of the bearing boss, front and back of the axis (the
+# encoder's header plugs point left and right), and an M3 x 20 countersunk screw from the
+# jog well floor (under the platter) goes down each post into a pilot in the mount.
+ENC_POST_R = 21.0            # post centres from the axis, along y
+ENC_POST_D = 7.0
+ENC_POST_BOTTOM = 16.0       # z where the posts end and the mount's end blocks begin
+ENC_MOUNT_T = 3.0            # the mount's plate, above the header plugs
+ENC_MOUNT_Z = ENC_Z + ENC_PCB[2] + 2.5 + 0.5   # plate underside: PCB top + plug height + clearance
+ENC_PAD_D = 4.4              # pads down to the PCB at its 4 holes (clear of the plugs)
+ENC_PILOT = (2.2, 5.5)       # M2.5 x 8 thread-forming, up through the PCB into the pads
+ENC_MOUNT_SCREW = (2.5, 7.0) # M3 pilot in the end blocks, depth
+assert ENC_MOUNT_Z + ENC_MOUNT_T <= BOSS_BOTTOM - 0.8, "encoder mount hits the bearing boss"
+assert ENC_POST_R - ENC_POST_D / 2 >= BOSS_OD / 2 + 1.0, "encoder posts hit the bearing boss"
+
+# USB-C panel-mount extension (no-board deck): socket in the rear wall, its cable to the
+# screen's USB. Typical flange socket: an opening for the receptacle and two M3 screws.
+# MEASURE: the opening and hole spacing are typical values, not this extension's.
+USBC_PANEL = (12.5, 6.5)     # opening in the wall, w x h
+USBC_HOLES = 28.0            # screw spacing, M3 (2.5 pilots from outside)
+USBC_Z = 9.5                  # centre height: between the base plate and the screen board
+USBC_PAD = (40.0, 10.0, 3.0) # thickening inside the wall round it (w, h, extra depth)

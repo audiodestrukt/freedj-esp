@@ -47,13 +47,16 @@ def manifest():
             (f"{common}/slider_knob_{M.POT}.stl", "1", f"for the {M.POT.upper()} pitch pot"),
             ("jog_test_*.stl", "optional", "magnet gap test discs (1.1 / 0.8 / 0.5 mm)"),
             (f"{common}/fit_gauge.stl, {common}/magnet_gauge.stl", "optional", "tune the shaft and magnet fits first")]
+    if M.NOBOARD:
+        rows.insert(2, ("encoder_mount.stl", "1", "holds the AS5600 under the shaft; as it sits (pads down), no supports. "
+                        "2 x M3 x 20 countersunk from the jog well, 4 x M2.5 x 8 up through the encoder"))
     alts = [("shell_panel.stl", "16 mm panel-mount buttons instead of the lit caps (`FREEDJ_BUTTONS=panel`)"),
             (f"{common}/play_cap_plain.stl, {common}/cue_cap_plain.stl", "plain caps, no light rings"),
             ("platter_pioneer.stl", "Pioneer-style platter (`python3 pioneer_platter.py`)")]
     if M.SCREEN == "4":
         alts.append((f"{common}/screen_adapter_32.stl", "holds a 3.2\" MSP3223 in the 4\" window"))
     with open(M.out("PRINT.md"), "w") as f:
-        f.write(f"# {v}\n\n{M.BOARD.upper()} board, {M.SCREEN}\" screen, {M.CONFIG} top. "
+        f.write(f"# {v}\n\n{"No main board" if M.NOBOARD else M.BOARD.upper() + " board"}, {M.SCREEN_NAME} screen, {M.CONFIG} top. "
                 f"{M.W:.0f} x {M.D:.1f} x {M.H:.0f} mm.\n"
                 f"Rebuild: `FREEDJ_VARIANT={v} python3 shell.py` (and base.py, jog.py), "
                 f"or `python3 build_all.py {v}`.\n\n"
@@ -88,6 +91,8 @@ def main():
             ("ctrlboard.py", None, {}), ("screen_adapter_32.py", "p4-4in-angled", {})]
     for v in vs:
         jobs += [("shell.py", v, {}), ("base.py", v, {}), ("jog.py", v, {}), ("build_all.py --manifest", v, {})]
+        if M.VARIANTS[v][0] == "none":
+            jobs.append(("encoder_mount.py", v, {}))
         if a.panel:
             jobs.append(("shell.py", v, {"FREEDJ_BUTTONS": "panel"}))
     with ThreadPoolExecutor(a.j) as ex:

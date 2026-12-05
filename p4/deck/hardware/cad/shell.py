@@ -62,6 +62,9 @@ def part():
     F = face_loc()
     for L in screen_holes():
         adds.append(L * Cylinder(M.SCREEN_BOSS_D / 2, M.STACK + M.GASKET + 1.5, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    if M.NOBOARD:   # encoder posts, and the pad behind the USB-C socket
+        import encoder_mount, noboard
+        adds += encoder_mount.shell_adds() + noboard.shell_adds()
     hollow = outer - inner
     # posts and bosses must stay inside the outer skin
     inside = Pos(M.W / 2, M.D / 2, 0) * Box(M.W, M.D, 80, align=(Align.CENTER, Align.CENTER, Align.MIN)) & _body(0.2, 0.0)
@@ -115,6 +118,9 @@ def part():
         cuts.append(Pos(x, M.D, M.RCA_Z) * Rot(90, 0, 0) * Cylinder(M.RCA_HOLE / 2, 10))
     # main board ports through the walls (devboard.py / a1s_board.py)
     cuts += M.board_module().shell_cuts()
+    if M.NOBOARD:
+        import encoder_mount
+        cuts += encoder_mount.shell_cuts()
     # brand, engraved on the bezel left of the screen, below the USB-A slot
     try:
         win_l = M.WINDOW_X - M.LCD_ACTIVE[0] / 2 - M.WINDOW_MARGIN - (M.TOP_T_PERP - M.WINDOW_LIP)

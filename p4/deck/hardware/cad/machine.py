@@ -109,7 +109,12 @@ def scene_parts():
         add("usb_a_tongue", seat_on(stock.usb_a_tongue(), "usb_a"), "usb_blue")
     # main board (P4 dev kit or A1S) on the base plate's standoffs
     B = M.board_module()
-    add("devboard", B.LOC * B.board(), "pcb_black")
+    if M.NOBOARD:
+        import encoder_mount, noboard
+        add("encoder_mount", encoder_mount.part(), "base")
+        add("usbc_socket", noboard.socket(), "steel")
+    else:
+        add("devboard", B.LOC * B.board(), "pcb_black")
     for n, s in B.ports():
         add(n, B.LOC * s, "steel")
     for n, s in B.parts():
