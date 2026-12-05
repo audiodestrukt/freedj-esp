@@ -46,10 +46,12 @@ AS5600 (measured: 23 × 23 × 1.65) snaps into a cage under the bearing boss fro
 freedj-3000's deck7: four corner posts (an L round each corner, with a stop over it) and two
 spring fingers on the front and back edges (6 mm free length, 1.0 thick, 0.5 mm lip with a 45°
 lead-in), hung from a rail between the posts. Chip under the shaft at the same 1.1 mm gap; the
-header plugs point left and right. The lips are inside the 608's path, so both bearings go in
-from the top with a printed spacer (`bearing_spacer.stl`, 2.1 mm); the lower one sits on a 1 mm
-ledge at the bottom of the bore. Assembly: bearings and spacer from the top, platter, e-clip
-from below, then snap the encoder in. A USB-C panel-mount extension goes in the rear wall
+header plugs point left and right. The bearings go in from opposite sides, the upper from the
+top and the lower from below past the cage (the lips reach in to the 608's own radius), with
+the boss's 2.1 mm web between them, open to the outer races only (19.4 mm). Assembly: bearings,
+platter, e-clip from below, then snap the encoder in. For panel-mount buttons (16 mm hole,
+19 mm top) build `shell_panel.stl` (`FREEDJ_BUTTONS=panel` or `build_all.py --panel`): no
+control board or its bosses. A USB-C panel-mount extension goes in the rear wall
 (centred, 2 × M3 into a thickened pad). **Measure before printing**: the extension's opening
 and screw spacing (`USBC_PANEL`, `USBC_HOLES`, typical values now) and the glass position on
 the screen's board (taken as centred).

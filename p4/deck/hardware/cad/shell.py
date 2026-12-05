@@ -74,12 +74,11 @@ def part():
     floor = M.H - M.WELL_DEPTH
     cuts.append(Pos(jx, jy, floor) * Cylinder(M.WELL_D / 2, 20, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     b_id, b_od, b_w = M.B608
-    if M.NOBOARD:   # one bore, both bearings from above, the lower one on the ledge at its bottom
-        cuts.append(Pos(jx, jy, M.BOSS_BOTTOM) * Cylinder(b_od / 2 + 0.05, floor - M.BOSS_BOTTOM + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-        cuts.append(Pos(jx, jy, 0) * Cylinder(M.LEDGE[0] / 2, M.BOSS_BOTTOM + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-    else:
-        cuts.append(Pos(jx, jy, floor - b_w) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-        cuts.append(Pos(jx, jy, M.BOSS_BOTTOM - 1) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    # upper bearing from the top, lower from below, the boss's web between them
+    cuts.append(Pos(jx, jy, floor - b_w) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    cuts.append(Pos(jx, jy, M.BOSS_BOTTOM - 1) * Cylinder(b_od / 2 + 0.05, b_w + 1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    if M.NOBOARD:   # web open to the outer races only
+        cuts.append(Pos(jx, jy, M.BOSS_BOTTOM) * Cylinder(M.WEB_HOLE / 2, floor - M.BOSS_BOTTOM, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     cuts.append(Pos(jx, jy, 0) * Cylinder(6.0, 40, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     hole_r = M.PANEL_HOLE / 2 if M.PANEL else M.RING_D / 2 + 0.2
     for c in (M.PLAY_C, M.CUE_C):
@@ -148,9 +147,8 @@ def enc_cage():
     z_b = M.ENC_Z                              # board underside
     z_lo = z_b - 0.8                           # bottom of the lips and posts
     z_top = z_b + M.ENC_PCB[2] + 0.1           # underside of the stops over the board
-    z_up = M.BOSS_BOTTOM - M.LEDGE[1] + 0.5    # into the ledge / boss
-    out = [Pos(cx, cy, M.BOSS_BOTTOM - M.LEDGE[1]) * Cylinder(M.BOSS_OD / 2, M.LEDGE[1] + 0.5,
-                                                             align=(Align.CENTER, Align.CENTER, Align.MIN))]
+    z_up = M.BOSS_BOTTOM + 0.5                 # into the boss
+    out = []
     for sx in (-1, 1):
         for sy in (-1, 1):
             out.append(_box(cx + sx * a, cx + sx * b, cy + sy * (a - M.CAGE_LEG), cy + sy * b, z_lo, z_up))   # leg along y

@@ -19,9 +19,10 @@ frames LVGL actually rendered and flushed.
 - AS5600 snaps into a cage under the bearing boss from below (deck7's: corner posts with stops,
   two spring fingers), same 1.1 mm air gap. Board measured 23 × 23 × 1.65 (was 23.8 × 1.6; the
   base-plate decks follow). Fingers 6 mm free length, 1.0 thick, hung from a rail between the
-  posts (deck7's ran up to the boss): 0.8 mm bend, 3.3 % at the root. The lips are inside the
-  608's path, so both bearings go in from the top with a 2.1 mm printed spacer, onto a 1 mm
-  ledge at the bore's bottom.
+  posts (deck7's ran up to the boss): 0.8 mm bend, 3.3 % at the root. Bearings from opposite
+  sides as on the other decks (the lower one passes the lips, which reach exactly the 608's
+  radius), the boss's 2.1 mm web between them, opened to 19.4 mm so it bears on the outer races
+  only. `shell_panel.stl` built for both (panel-mount buttons, no control-board bosses).
 - USB-C panel-mount extension in the rear wall, centred, on a 3 mm pad (sizes are typical:
   measure). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
 

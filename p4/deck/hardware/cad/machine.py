@@ -111,7 +111,6 @@ def scene_parts():
     B = M.board_module()
     if M.NOBOARD:
         import noboard
-        add("bearing_spacer", Pos(*M.JOG_C, M.BOSS_BOTTOM + M.B608[2]) * jog.bearing_spacer(), "base")
         add("usbc_socket", noboard.socket(), "steel")
     else:
         add("devboard", B.LOC * B.board(), "pcb_black")

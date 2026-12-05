@@ -360,9 +360,10 @@ def place(solid, frm: Location, onto: Location):
 # No main board (FREEDJ_BOARD=none): the AS5600 snaps into a cage under the bearing boss, from
 # below, as on freedj-3000's deck7: four corner posts (each an L round a board corner, with a
 # stop over it) and two spring fingers on the front and back edges, whose lips catch under the
-# board. The header plugs point left and right, clear of all of it. The lips sit inside the
-# 608's path, so both bearings go in from the top, with a printed spacer between them
-# (jog.py: bearing_spacer.stl); the lower one sits on a ledge at the bottom of the bore.
+# board. The header plugs point left and right, clear of all of it. The bearings go in from
+# opposite sides, as on the other decks: the upper from the top, the lower from below past the
+# cage (the lips reach in to the 608's own radius, so it only grazes them); between them, a web
+# printed in the shell, open to the outer races only (WEB_HOLE).
 CAGE_CLR = 0.3               # board edge to the posts
 CAGE_WALL = 2.0
 CAGE_LEG = 4.5               # each corner post's two legs, along the board's edges
@@ -371,10 +372,9 @@ FINGER = (6.0, 1.0, 0.5)     # spring finger: width, thickness (2.5 lines at 0.4
 FINGER_L = 6.0               # free length, lip to root: shorter than deck7's (they hung from the
                              # boss); a rail between the corner posts holds the root. Bends 0.8 mm
                              # at the lip on the way in: 1.5 t d / L^2 = 3.3 % at the root (PETG; PLA's limit)
-LEDGE = (19.4, 1.0)          # bore floor: hole dia (outer race only, the clip passes), thickness
-SPACER = (B608[1] - 0.3, 19.0, BEARING_GAP)   # OD, ID (on the outer races only), length
+WEB_HOLE = 19.4              # the web between the bearings bears on the outer races only
 assert (ENC_PCB[0] / 2 + CAGE_CLR - CAGE_STOP) * math.sqrt(2) > B608[1] / 2 + 0.3, "stops in the bore"
-assert LEDGE[0] / 2 > ECLIP[3] / 2 + 0.5, "e-clip hits the ledge"
+assert ENC_PCB[0] / 2 + CAGE_CLR - (CAGE_CLR + FINGER[2]) >= B608[1] / 2 - 0.05, "lips block the lower bearing"
 
 # USB-C panel-mount extension (no-board deck): socket in the rear wall, its cable to the
 # screen's USB. Typical flange socket: an opening for the receptacle and two M3 screws.
