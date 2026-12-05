@@ -401,7 +401,7 @@ USBC_HOUSING = (25.0, 12.0, 8.0)   # clearance kept for the extension's cable ho
 # right). A slot through the back wall, in the card's plane, lets a fingernail push it in and
 # flick it out; chamfered outside.
 SD_SLOT = NOBOARD
-SD_FROM_HOLE = -1
+SD_FROM_HOLE = +1            # the right hole (Dan, 2026-12-04)
 SD_ALONG = 31.0              # card centre from that hole, toward the other
 SD_SLOT_WH = (13.0, 2.6)     # microSD is 11 x 1.0: width, height of the opening
 SD_BELOW = 1.0               # card centre below the board's underside (socket on the back)

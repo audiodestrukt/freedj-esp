@@ -50,7 +50,7 @@ header plugs point left and right. The bearings go in from opposite sides, the u
 top and the lower from below past the cage (the lips reach in to the 608's own radius), with
 the boss's 2.1 mm web between them, open to the outer races only (19.4 mm). Assembly: bearings,
 platter, e-clip from below, then snap the encoder in. The screen's microSD comes out through a slot in the back wall
-(13 × 2.6, chamfered for a fingernail; 31 mm from the left screen hole, `SD_FROM_HOLE` flips
+(13 × 2.6, chamfered for a fingernail; 31 mm from the right screen hole, `SD_FROM_HOLE` flips
 it); "FREEDJ" is cut 1 mm into the wall below it. Buttons are panel-mount by default here (16 mm hole,
 19 mm top; no control board or its bosses; `FREEDJ_BUTTONS=lit` for the caps). The SC6080
 fader mounts flush under the top (no pads, M2 × 6 through the top, holes 71 apart per its

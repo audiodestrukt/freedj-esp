@@ -28,7 +28,7 @@ frames LVGL actually rendered and flushed.
   threads, 16.5 apart, plain 2.5 mm wall; 9 × 4 plug opening; 27 mm clear inside for the cable
   housing (25 × 12 × 8 envelope, no clashes).
 - microSD slot through the back wall, in the card's plane (the screen's card comes out its rear
-  long edge, 2.7 mm from the wall; centre 31 mm from the left screen hole, Dan's measurement):
+  long edge, 2.7 mm from the wall; centre 31 mm from the right screen hole, Dan's measurement):
   13 × 2.6, 1.2 mm chamfer outside for a fingernail.
 - "FREEDJ" cut 1.0 mm into the back wall below the slot, as big as fits (60 × 12 mm flat,
   where the card is 20.6 up a 32 mm wall; 108 × 22 angled).
