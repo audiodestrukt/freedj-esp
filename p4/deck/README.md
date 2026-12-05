@@ -169,6 +169,81 @@ After the first build, drop `set-target esp32`. To go back to the timecode firmw
 - **The UI numbers can't be compared.** The A1S screen runs at 4 MHz SPI against 40 on the P4, so LVGL draws about a sixth of the frames. The core 0 and LVGL rows are from the 2 MHz run.
 - **Memory:** the track window is 2 MB, about 12 s (4 s behind the playhead, 8 s ahead), against 70 s on the P4.
 
+## The Freenove ESP32-S3 Display build
+
+The same firmware on the Freenove ESP32-S3 Display 2.8" (FNK0104AB, LCDWiki ES3C28P): the
+2.8" layout on its ILI9341V + FT6336, its ES8311 into the on-board speaker amp, the library
+from its microSD (4-bit). Pins are in `main/board_s3_fnk0104.h`; like the A1S build it has its
+own build directory and defaults, so the P4 builds don't change.
+
+```
+docker run --rm -v $PWD:/repo -w /repo/p4/deck espressif/idf:release-v5.5 idf.py -B build_s3fnk \
+  -D SDKCONFIG=build_s3fnk/sdkconfig -D SDKCONFIG_DEFAULTS=sdkconfig.defaults.s3fnk set-target esp32s3 build
+cd p4/deck/build_s3fnk && esptool --chip esp32s3 -p /dev/ttyACM0 -b 921600 write-flash @flash_args
+```
+
+**Wiring.** Everything is already on the board except the deck's controls. They go on two
+1.25 mm 4-pin sockets on the back (pin 1 is marked on the silkscreen). The expansion socket
+has **no power or ground pins**, so GND and 3V3 for the controls come from the I2C socket.
+Printable sheet (US Letter): [`hardware/wiring/s3fnk_wiring.pdf`](hardware/wiring/s3fnk_wiring.pdf)
+(`python3 hardware/wiring/s3fnk_wiring.py` redraws it).
+
+```
+  I2C socket (P4)                       Expansion socket (P3)
+  1 3V3 ──┬───────────┬─────────┐       1 GPIO2  ──── pot wiper
+  2 GND ──┼──┬────────┼──┬──┬───┤       2 GPIO3  ──── TP4054 CHRG (optional)
+  3 SCL ──┼──┼──┐     │  │  │   │       3 GPIO14 ──── PLAY button ─┐
+  4 SDA ──┼──┼──┼──┐  │  │  │   │       4 GPIO21 ──── CUE  button ─┤
+          │  │  │  │  │  │  │   │                                  │
+       AS5600 board │  │  │  │   └── GND (both buttons' other leg) ─┘
+       VCC GND SCL SDA │  │  │
+       DIR ── GND ─────┘  │  │        pitch pot (10 k, linear)
+                          │  └──────── one end: GND
+                          └─────────── other end: 3V3; wiper: GPIO2 (above)
+```
+
+| Part | Wire | Board |
+|---|---|---|
+| AS5600 jog (0x36) | VCC, GND, SCL, SDA | I2C socket pins 1, 2, 3, 4 (shared with touch and codec: no pull-ups needed) |
+| | DIR | GND (3V3 reverses the jog) |
+| CUE button | one leg / other leg | GPIO21 (expansion pin 4) / GND |
+| PLAY button | one leg / other leg | GPIO14 (expansion pin 3) / GND |
+| Pitch pot, 10 k linear | ends / wiper | 3V3 and GND / GPIO2 (expansion pin 1, ADC1) |
+| Charging wire (optional) | TP4054 pin 1 (CHRG) | GPIO3 (expansion pin 2) |
+| Speaker, 8 Ω up to 1.5 W (4 Ω 2 W) | | the 2-pin speaker socket |
+| Battery, 1-cell LiPo (optional) | | the battery socket (charged over USB-C) |
+
+Swap the pot's ends if pulling it toward you speeds up the wrong way. Unwired, the pitch
+input floats and the tempo wanders: wire the pot or tie GPIO2 to the middle of a divider.
+GPIO3 is for the charging wire (below).
+
+**Power.** The board has no switch: the battery feeds it directly. **Hold PLAY 3 s** (without
+turning the jog: PLAY + jog browses the list) **or BOOT 2 s** and a **Power off?** dialog comes
+up (the PLAY press is undone): the jog picks CANCEL or OK, PLAY takes the pick, CUE cancels,
+touch works too, and it closes by itself after 10 s. On OK the screen, touch, codec and amp shut
+down and the S3 deep-sleeps. **PLAY or BOOT** starts it again. Asleep it still draws a little
+through the regulators; a slide switch in the battery's red lead is the real off.
+
+**Battery.** A chip left of Q shows the level (battery symbol and %, from the voltage on GPIO9;
+orange under 30 %, red under 15 %) and a green bolt while charging. The board's TP4054 charger
+has a CHRG pin (pin 1, low while charging) that isn't wired to the S3: **solder a wire from it
+to GPIO3** (expansion pin 2) and the bolt is exact (from the first time it reads low after
+boot). Without the wire the bolt is a guess: a computer on the USB port, or the voltage climbing
+for two minutes, while below 4.15 V; a wall charger shows after a minute or two, and a full
+battery on USB shows no bolt. The status log has a `battery:` line (mV, %, charging).
+
+**Volume and touch.** MENU opens the volume slider (saved when it closes). The touch is
+calibrated for this board (`TOUCH_CAL` in the board header); long-press MENU shows five
+crosshairs to check it, and the log has a `touch down x,y  <what it hit>` line for every press.
+
+**Boot.** The deck is up in about 2.5 s: the card's rekordbox tracks come from
+`/.freedj/rekordbox.cache`, rebuilt in the background (~9 s for 225 tracks) whenever
+`PIONEER/rekordbox/export.pdb` changes.
+
+**Not on this build (yet):** USB host (the S3 can do it: the stick and controllers are for
+later), Ethernet and Pro DJ Link (stubbed as on the A1S), the timecode lookup table (4 MB).
+The track window is 4 MB (24 s at 44.1 kHz).
+
 ## Controls
 
 **DJ2Go (deck A):**
