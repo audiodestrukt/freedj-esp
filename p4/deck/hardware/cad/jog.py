@@ -110,6 +110,10 @@ def inertia_ring():
 def bearing():
     return Cylinder(B_OD / 2, B_W, align=C) - Pos(0, 0, -1) * Cylinder(B_ID / 2, B_W + 2, align=C)
 
+def bearing_spacer():   # no-board deck: between the two 608s' outer races
+    od, id_, ln = M.SPACER
+    return Cylinder(od / 2, ln, align=C) - Pos(0, 0, -1) * Cylinder(id_ / 2, ln + 2, align=C)
+
 def magnet():
     return Cylinder(M.MAGNET[0] / 2, M.MAGNET[1], align=C)
 
@@ -169,7 +173,8 @@ if __name__ == "__main__":
     import trimesh
     tests = [(M.out(f"jog_test_{g:.1f}".replace(".", "_") + ".stl"), test_shaft(g)) for g in TEST_GAPS]
     for f, solid in [(M.out("platter.stl"), platter()), (M.out("fit_gauge.stl", common=True), fit_gauge()),
-                     (M.out("magnet_gauge.stl", common=True), magnet_gauge())] + tests:
+                     (M.out("magnet_gauge.stl", common=True), magnet_gauge())] + tests + \
+                    ([(M.out("bearing_spacer.stl"), bearing_spacer())] if M.NOBOARD else []):
         name = f
         export_stl(solid, f, tolerance=0.02, angular_tolerance=0.1)
         m = trimesh.load(f)

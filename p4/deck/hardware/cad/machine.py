@@ -110,8 +110,8 @@ def scene_parts():
     # main board (P4 dev kit or A1S) on the base plate's standoffs
     B = M.board_module()
     if M.NOBOARD:
-        import encoder_mount, noboard
-        add("encoder_mount", encoder_mount.part(), "base")
+        import noboard
+        add("bearing_spacer", Pos(*M.JOG_C, M.BOSS_BOTTOM + M.B608[2]) * jog.bearing_spacer(), "base")
         add("usbc_socket", noboard.socket(), "steel")
     else:
         add("devboard", B.LOC * B.board(), "pcb_black")

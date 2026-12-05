@@ -357,21 +357,18 @@ def place(solid, frm: Location, onto: Location):
     """Snap a part so its mate `frm` (local frame) coincides with world `onto`."""
     return (onto * frm.inverse()) * solid
 
-# No main board (FREEDJ_BOARD=none): the AS5600 hangs from the shell, not the base plate.
-# A printed mount (encoder_mount.py) holds it chip up at the same height (ENC_Z); two posts
-# come down from the top either side of the bearing boss, front and back of the axis (the
-# encoder's header plugs point left and right), and an M3 x 20 countersunk screw from the
-# jog well floor (under the platter) goes down each post into a pilot in the mount.
-ENC_POST_R = 21.0            # post centres from the axis, along y
-ENC_POST_D = 7.0
-ENC_POST_BOTTOM = 16.0       # z where the posts end and the mount's end blocks begin
-ENC_MOUNT_T = 3.0            # the mount's plate, above the header plugs
-ENC_MOUNT_Z = ENC_Z + ENC_PCB[2] + 2.5 + 0.5   # plate underside: PCB top + plug height + clearance
-ENC_PAD_D = 4.4              # pads down to the PCB at its 4 holes (clear of the plugs)
-ENC_PILOT = (2.2, 5.5)       # M2.5 x 8 thread-forming, up through the PCB into the pads
-ENC_MOUNT_SCREW = (2.5, 7.0) # M3 pilot in the end blocks, depth
-assert ENC_MOUNT_Z + ENC_MOUNT_T <= BOSS_BOTTOM - 0.8, "encoder mount hits the bearing boss"
-assert ENC_POST_R - ENC_POST_D / 2 >= BOSS_OD / 2 + 1.0, "encoder posts hit the bearing boss"
+# No main board (FREEDJ_BOARD=none): the AS5600 hangs from the shell, as on freedj-nano's
+# keychain deck. Four bosses come down from the bearing boss onto the encoder's corner holes
+# (M2.5 x 6 thread-forming up through the board), chip up at the same height (ENC_Z). The
+# holes are 11.2 mm off the axis, inside the 608's path, so both bearings go in from above,
+# with a printed spacer between them (jog.py: bearing_spacer.stl); the lower one's outer race
+# sits on the four bosses.
+ENC_BOSS_D = 4.4             # clears the header plugs (0.1 mm) and the pins
+ENC_PILOT = (2.2, 6.0)       # M2.5 thread-forming: pilot dia, depth up from the board's top
+SPACER = (B608[1] - 0.3, 19.0, BEARING_GAP)   # OD, ID (on the outer races only), length
+RACE_RELIEF = (9.7, 0.5)     # the bosses' tops are cut back inside this radius (608 outer race
+                             # shoulder ~9.4), so they bear on the outer race, not the shield
+assert math.hypot(*ENC_HOLES[0]) + ENC_BOSS_D / 2 - RACE_RELIEF[0] >= 1.5, "too little boss under the race"
 
 # USB-C panel-mount extension (no-board deck): socket in the rear wall, its cable to the
 # screen's USB. Typical flange socket: an opening for the receptacle and two M3 screws.

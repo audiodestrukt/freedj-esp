@@ -16,11 +16,12 @@ frames LVGL actually rendered and flushed.
 - Variants `cyd-flat` / `cyd-angled`: the compact (A1S-size) deck around the ESP32-2432S028
   2.8" screen, holes 78 × 42 (was 76.08 × 44 on the MSP2834). No main board: no standoffs,
   vents or port openings.
-- AS5600 hangs from the shell (`encoder_mount.stl`): two posts beside the bearing boss, M3 × 20
-  countersunk from the jog well floor; encoder on 4 pads, same 1.1 mm air gap. Mount 1 mm under
-  the boss, plate 0.5 mm over the header plugs; prints as it sits.
+- AS5600 screws straight to four bosses under the bearing boss (M2.5 × 6, as on the keychain
+  deck), same 1.1 mm air gap. The holes are inside the 608's path, so both bearings go in from
+  the top with a 2.1 mm printed spacer; the lower outer race sits on the bosses (relieved
+  inside r 9.7 for the shield). Bosses 0.06 mm clear of the 4-pin header.
 - USB-C panel-mount extension in the rear wall, centred, on a 3 mm pad (sizes are typical:
-  measure). 0 clashes for the mount and socket in both; all 8 variants build watertight.
+  measure). 0 clashes for the encoder, bearings, spacer and socket in both; all 8 variants build watertight.
 
 ## 2026-11-24: timecode vinyl: back-cueing and reverse fixed (from freedj-3000's DVS)
 

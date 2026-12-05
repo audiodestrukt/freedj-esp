@@ -48,8 +48,8 @@ def manifest():
             ("jog_test_*.stl", "optional", "magnet gap test discs (1.1 / 0.8 / 0.5 mm)"),
             (f"{common}/fit_gauge.stl, {common}/magnet_gauge.stl", "optional", "tune the shaft and magnet fits first")]
     if M.NOBOARD:
-        rows.insert(2, ("encoder_mount.stl", "1", "holds the AS5600 under the shaft; as it sits (pads down), no supports. "
-                        "2 x M3 x 20 countersunk from the jog well, 4 x M2.5 x 8 up through the encoder"))
+        rows.insert(3, ("bearing_spacer.stl", "1", f"between the 608s ({M.SPACER[2]:.1f} mm); both bearings go in "
+                        "from the top, the lower one onto the encoder bosses. AS5600: 4 x M2.5 x 6 up into the bosses"))
     alts = [("shell_panel.stl", "16 mm panel-mount buttons instead of the lit caps (`FREEDJ_BUTTONS=panel`)"),
             (f"{common}/play_cap_plain.stl, {common}/cue_cap_plain.stl", "plain caps, no light rings"),
             ("platter_pioneer.stl", "Pioneer-style platter (`python3 pioneer_platter.py`)")]
@@ -91,8 +91,6 @@ def main():
             ("ctrlboard.py", None, {}), ("screen_adapter_32.py", "p4-4in-angled", {})]
     for v in vs:
         jobs += [("shell.py", v, {}), ("base.py", v, {}), ("jog.py", v, {}), ("build_all.py --manifest", v, {})]
-        if M.VARIANTS[v][0] == "none":
-            jobs.append(("encoder_mount.py", v, {}))
         if a.panel:
             jobs.append(("shell.py", v, {"FREEDJ_BUTTONS": "panel"}))
     with ThreadPoolExecutor(a.j) as ex:
