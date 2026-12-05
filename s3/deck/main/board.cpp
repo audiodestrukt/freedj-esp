@@ -32,7 +32,7 @@ static float s_teHz;
 static void exp_write(uint8_t reg, uint8_t v)
 {
     const uint8_t b[2] = { reg, v };
-    ESP_ERROR_CHECK(i2c_master_transmit(s_exp, b, 2, 100));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(i2c_master_transmit(s_exp, b, 2, 100));
 }
 
 static void exp_pin(int bit, bool on)
@@ -220,6 +220,24 @@ void board_init(Board& b, uint32_t rate)
     gpio_set_direction(PWR_KEY, GPIO_MODE_INPUT);
 
     s_lcdDone = xSemaphoreCreateBinary();
+
+    // Bus recovery: a chip left mid-byte by a reset holds SDA low and the first transfer
+    // fails. Clock SCL until it lets go, then a STOP.
+    gpio_set_direction(I2C_SDA, GPIO_MODE_INPUT_OUTPUT_OD);
+    gpio_set_direction(I2C_SCL, GPIO_MODE_INPUT_OUTPUT_OD);
+    gpio_pullup_en(I2C_SDA); gpio_pullup_en(I2C_SCL);
+    gpio_set_level(I2C_SDA, 1); gpio_set_level(I2C_SCL, 1);
+    esp_rom_delay_us(10);
+    const int sda0 = gpio_get_level(I2C_SDA), scl0 = gpio_get_level(I2C_SCL);
+    for (int i = 0; i < 16 && !gpio_get_level(I2C_SDA); i++) {
+        gpio_set_level(I2C_SCL, 0); esp_rom_delay_us(5);
+        gpio_set_level(I2C_SCL, 1); esp_rom_delay_us(5);
+    }
+    gpio_set_level(I2C_SDA, 0); esp_rom_delay_us(5);
+    gpio_set_level(I2C_SDA, 1); esp_rom_delay_us(5);
+    ESP_LOGI(TAG, "i2c lines at boot: SDA %d SCL %d; after recovery SDA %d SCL %d", sda0, scl0,
+             gpio_get_level(I2C_SDA), gpio_get_level(I2C_SCL));
+    gpio_reset_pin(I2C_SDA); gpio_reset_pin(I2C_SCL);
 
     i2c_master_bus_config_t bc = {};
     bc.i2c_port = I2C_NUM_0;
