@@ -77,6 +77,7 @@ void task(void*)
     int far = 0;
     for (int pass = 0;; pass++) {
         for (Button& b : btn) {
+            if (b.pin == GPIO_NUM_NC) continue;
             const bool down = gpio_get_level(b.pin) == 0;   // to GND when pressed
             if (down == b.stable) { b.count = 0; continue; }
             if (++b.count < kDebounce) continue;
@@ -131,6 +132,7 @@ void begin(EventFn onEvent)
     s_onEvent = onEvent;
     // GPIO 24/25 are the USB serial/JTAG pins; setting them as GPIO turns its pad off.
     for (gpio_num_t p : {board::PANEL_CUE, board::PANEL_PLAY}) {
+        if (p == GPIO_NUM_NC) continue;
         gpio_reset_pin(p);
         gpio_config_t c = {};
         c.pin_bit_mask = 1ULL << p;

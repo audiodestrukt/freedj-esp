@@ -11,6 +11,20 @@ playing (see the README's *Audio health* section). Unless noted, it's
 the panel**, so they read high. From 2026-10-31 on, "screen fps" counts
 frames LVGL actually rendered and flushed.
 
+## 2026-12-05: Freenove ESP32-S3 Display 2.8" (FNK0104AB): a third target
+
+- `build_s3fnk` (`sdkconfig.defaults.s3fnk`): the same deck, UI (`CONFIG_FREEDJ_SCREEN_28`) and
+  rekordbox library on the Freenove board: ILI9341V on SPI, FT6336 touch and ES8311 codec on
+  I2C (16/15), FM8002E amp (GPIO1, low = on: `board::PA_ACTIVE_LOW`), 4-bit microSD on the GPIO
+  matrix (40 MHz), 8 MB octal PSRAM, USB serial/JTAG console. USB host, network and Pro DJ Link
+  are stubbed (`a1s_stubs.cpp`), as on the A1S. Pins: `main/board_s3_fnk0104.h`.
+- Controls on the expansion socket: CUE 21, PLAY 14, pitch pot 2 (ADC1); the AS5600 jog on the
+  I2C socket. Unwired panel pins (`GPIO_NUM_NC`) are skipped.
+- Stream window 4 MB (PSRAM is 8 MB here); timecode vinyl stays P4-only (its table wants ~4 MB).
+- Budget (2.8" screen, SD, 256 kbps MP3, waveform up): realtime 100 %, block work avg 0.98 /
+  max 1.25 ms of 5.80, core0 ~90 % (LVGL 57 %), core1 18 %, screen ~40 fps, internal RAM 90 KB
+  free (lowest 54, largest block 31), PSRAM 2637 KB free; app 1.07 MB (74 % of the partition free).
+
 ## 2026-12-04: CAD: cyd decks (screen with its own ESP32, no main board)
 
 - Variants `cyd-flat` / `cyd-angled`: the compact (A1S-size) deck around the ESP32-2432S028

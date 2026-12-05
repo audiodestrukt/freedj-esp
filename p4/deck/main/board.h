@@ -4,6 +4,8 @@
 #include "sdkconfig.h"
 #if CONFIG_IDF_TARGET_ESP32
 #include "board_a1s.h"     // the ESP32-A1S Audio Kit build
+#elif CONFIG_IDF_TARGET_ESP32S3
+#include "board_s3_fnk0104.h"   // the Freenove ESP32-S3 Display 2.8" build
 #else
 // Waveshare ESP32-P4-Module-DEV-KIT pin map (from the espp BSP,
 // components/esp32-p4-module-dev-kit/include/esp32-p4-module-dev-kit.hpp).
@@ -21,6 +23,7 @@ constexpr gpio_num_t I2S_DOUT = GPIO_NUM_9;   // P4 -> codec DSDIN
 constexpr gpio_num_t I2S_DIN  = GPIO_NUM_11;  // codec ASDOUT -> P4 (mono mic)
 // NS4150B speaker amp enable.
 constexpr gpio_num_t PA_EN    = GPIO_NUM_53;
+constexpr bool       PA_ACTIVE_LOW = false;
 // microSD, 4-bit SDMMC (powered from the P4's internal LDO_VO4).
 constexpr gpio_num_t SD_CLK = GPIO_NUM_43, SD_CMD = GPIO_NUM_44;
 constexpr gpio_num_t SD_D0 = GPIO_NUM_39, SD_D1 = GPIO_NUM_40, SD_D2 = GPIO_NUM_41, SD_D3 = GPIO_NUM_42;

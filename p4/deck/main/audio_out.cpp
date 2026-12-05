@@ -82,7 +82,7 @@ bool begin(uint32_t rate, int volume)
     ec.codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC;
     ec.master_mode = false;
     ec.pa_pin = board::PA_EN;
-    ec.pa_reverted = false;
+    ec.pa_reverted = board::PA_ACTIVE_LOW;
     ec.hw_gain.pa_voltage = 5.0;
     ec.hw_gain.codec_dac_voltage = 3.3;
     const audio_codec_if_t* codec = es8388_codec_new(&ec);
@@ -95,7 +95,7 @@ bool begin(uint32_t rate, int volume)
     ec.master_mode = false;
     ec.use_mclk = true;
     ec.pa_pin = board::PA_EN;
-    ec.pa_reverted = false;
+    ec.pa_reverted = board::PA_ACTIVE_LOW;
     ec.hw_gain.pa_voltage = 5.0;
     ec.hw_gain.codec_dac_voltage = 3.3;
     ec.mclk_div = I2S_MCLK_MULTIPLE_256;

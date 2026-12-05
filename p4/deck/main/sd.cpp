@@ -11,7 +11,7 @@
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "sdkconfig.h"
-#if !CONFIG_IDF_TARGET_ESP32
+#if CONFIG_IDF_TARGET_ESP32P4
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #endif
 #include "sdmmc_cmd.h"
@@ -30,6 +30,13 @@ bool begin()
     host.slot = SDMMC_HOST_SLOT_1;
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 1;
+#elif CONFIG_IDF_TARGET_ESP32S3
+    // Freenove 2.8": 4-bit on its own pins through the GPIO matrix, no slot power switch.
+    host.slot = SDMMC_HOST_SLOT_1;
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 4;
+    slot.clk = board::SD_CLK; slot.cmd = board::SD_CMD;
+    slot.d0 = board::SD_D0; slot.d1 = board::SD_D1; slot.d2 = board::SD_D2; slot.d3 = board::SD_D3;
 #else
     host.slot = SDMMC_HOST_SLOT_0;
 

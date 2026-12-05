@@ -20,6 +20,7 @@ constexpr gpio_num_t I2S_DIN  = GPIO_NUM_35;   // codec ASDOUT -> ESP32 (timecod
 // Speaker amps (NS4150 x2) enable, normally GPIO 21. Off for now: 21 is the screen's SCK
 // (see below). The headphone jack plays without it.
 constexpr gpio_num_t PA_EN    = GPIO_NUM_NC;
+constexpr bool       PA_ACTIVE_LOW = false;
 // microSD, 1-bit SDMMC (slot 1's IOMUX pins). D1-D3 left to the DIP switches/keys.
 constexpr gpio_num_t SD_CLK = GPIO_NUM_14, SD_CMD = GPIO_NUM_15, SD_D0 = GPIO_NUM_2;
 

@@ -5,3 +5,5 @@ managed_components/
 dependencies.lock
 build_a1s/
 dependencies.lock.esp32
+build_s3fnk/
+dependencies.lock.esp32s3
