@@ -53,6 +53,12 @@ void setVolume(int v)
     if (s_codec) esp_codec_dev_set_out_vol(s_codec, v);
 }
 
+void setMuted(bool m)
+{
+    if (s_codec) esp_codec_dev_set_out_mute(s_codec, m);
+    ESP_LOGI(TAG, "output %s", m ? "muted" : "on");
+}
+
 void saveVolume()
 {
     nvs_handle_t h;

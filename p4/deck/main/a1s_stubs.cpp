@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "net.h"
 #include "prolink.h"
+#include "aes67.h"
 #include "nfsd.h"
 #include "usb_audio.h"
 #include "usb_midi.h"
@@ -57,6 +58,15 @@ int takeFaderStart() { return 0; }
 bool onAir() { return false; }
 void setUsbMedia(uint16_t) {}
 } // namespace prolink
+
+namespace aes67 {
+void begin(uint32_t) {}
+void start(uint32_t, uint16_t) {}
+bool startFrom(const char*) { return false; }
+void tap(const int16_t*, size_t) {}
+bool running() { return false; }
+void summary(char* out, int n) { snprintf(out, n, "none (no network)"); }
+} // namespace aes67
 
 namespace nfsd {
 void begin() {}

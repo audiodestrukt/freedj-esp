@@ -40,6 +40,7 @@
 #include "library.h"
 #include "net.h"
 #include "prolink.h"
+#include "aes67.h"
 #include "nfsd.h"
 #include "pdb.h"
 #include "rekordbox.h"
@@ -1216,6 +1217,8 @@ static void reporterTask(void*)
         static char link[160];
         prolink::summary(link, sizeof link);
         ESP_LOGI(TAG, "  link: %s", link);
+        aes67::summary(link, sizeof link);
+        ESP_LOGI(TAG, "  net audio: %s", link);
         nfsd::summary(link, sizeof link);
         ESP_LOGI(TAG, "  media: %s", link);
         if (r.synced)
@@ -1454,6 +1457,9 @@ static void audioTask(void*)
         if (workUs > r.workMaxUs) r.workMaxUs = workUs;
         r.workSumUs += workUs;
         r.blocks++;
+        // The network mixer gets what the DAC gets (no-op when off). Before the
+        // write: the codec's software volume works on the buffer in place.
+        aes67::tap(buf, kBlock);
         const int64_t tWrite = esp_timer_get_time();
         audio_out::write(buf, kBlock);
         tWrote = esp_timer_get_time();
@@ -1583,6 +1589,17 @@ static void serialKeysTask(void*)
         case 'M': e.type = deck::Type::MemoryDelete; break;
         case 'z': e.type = deck::Type::Slip; break;
         case 'r': e.type = deck::Type::Reverse; break;
+        case 'N': {   // network audio: "N192.168.68.68" + Enter (port by player number), "N1.2.3.4:5004", "N0" off
+            char line[40];
+            int n = 0;
+            for (uint8_t c; n < (int)sizeof line - 1 && uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(10000)) == 1;) {
+                if (c == '\r' || c == '\n') break;
+                line[n++] = (char)c;
+            }
+            line[n] = 0;
+            if (!aes67::startFrom(line)) ESP_LOGW(TAG, "N: want an address, e.g. N192.168.68.68 or N192.168.68.68:5006 or N0 (got \"%s\")", line);
+            continue;
+        }
         case 'Y': prolink::requestMaster(); ESP_LOGI(TAG, "requesting tempo master"); continue;
         case 'e': {   // jog encoder: raw reading, learned range, ticks sent
             const as5600::Stats s = as5600::stats();
@@ -1675,6 +1692,7 @@ extern "C" void app_main(void)
     s_audioUp = xSemaphoreCreateBinary();
     xTaskCreatePinnedToCore(audioTask, "audio", 8192, nullptr, 10, nullptr, 1);
     xSemaphoreTake(s_audioUp, portMAX_DELAY);  // the screen's touch shares the codec's I2C bus
+    aes67::begin(kRate);                         // after audio_out (NVS is up); sends if a mixer was set
     ui::begin(s_stream, onUiEvent, onUiSelect, onUiSeek, [] { prolink::requestMaster(); });
     ui::onVinylTap([] { vinyl::cycleMode(); });
 #if CONFIG_IDF_TARGET_ESP32S3

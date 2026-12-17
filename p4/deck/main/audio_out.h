@@ -13,6 +13,9 @@ bool begin(uint32_t sampleRate, int codecVolume /* 0..100 */);
 int  volume();                 // 0..100
 void setVolume(int v);         // 0..100, now (the codec's I2C: any task but the audio one)
 void saveVolume();             // keep it across reboots (NVS)
+// The codec's output muted (the DAC still runs: its clock paces the audio
+// task, and so the network stream). Any task but the audio one (I2C).
+void setMuted(bool m);
 void write(const int16_t* interleavedLR, size_t frames);  // blocks on DMA
 // The board's internal I2C bus (GPIO 7/8), shared with the screen's touch chip.
 i2c_master_bus_handle_t i2cBus();

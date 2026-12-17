@@ -27,7 +27,22 @@ frames LVGL actually rendered and flushed.
   From a host: export.pdb (491 KB) over NFS in 3.07 s, parsed by
   freedj-3000's reader as 226 tracks; TCP 12523 refused in 8 ms.
 - NFS file handles now carry a random per-boot number, so a peer's handles
-  from before a reboot read as stale.
+  from before a reboot read as stale. The AES67 tap moved ahead of the codec
+  write (the codec's software volume works in place).
+
+## 2026-12-13: AES67 network audio to the mixer
+
+- `aes67.cpp`: the deck's output (what the DAC gets, silence included, so the RTP clock is the
+  DAC's) as RTP L24/44100/2, 192-frame packets, to the mixer on 5002 + 2 x the player number,
+  as freedj-xdj's XDJ firmware sends; Overdeck's `net_input = "auto"` takes it. The audio task
+  copies each block into a PSRAM ring; a core-0 task sends. Destination set with the serial
+  `N<ip>[:port]` (`N0` off), kept in NVS. While streaming the codec output is muted.
+- Measured (a 192 kbps MP3 from the stick, streaming to the handheld): 9269 packets, 0
+  dropped, 0 failed; received on a wired host: no sequence gaps, 44104 Hz over 19.5 s,
+  arrival lag p50 5.7 / p99 12.7 / max 31 ms (Overdeck queues 60 ms). Heard on the handheld:
+  plays, "a little glitchy"; cause not found yet (the stream leaves the deck clean).
+- Budget: realtime 100 %, block avg 0.72 / max 2.14 ms of 5.80; internal RAM 36 KB free at
+  boot (with the Link changes below; 56 KB on the 2026-11-05 image), PSRAM 16.5 MB.
 
 ## 2026-12-13: Link: player number negotiation, followed by a mixer
 

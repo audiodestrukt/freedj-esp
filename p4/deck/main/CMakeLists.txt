@@ -16,7 +16,7 @@ if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s3")
         list(APPEND requires esp_driver_usb_serial_jtag)
     endif()
 else()
-    list(APPEND srcs "usb_midi.cpp" "net.cpp" "prolink.cpp" "nfsd.cpp" "usb_stick.cpp" "usb_audio.cpp")
+    list(APPEND srcs "usb_midi.cpp" "net.cpp" "prolink.cpp" "nfsd.cpp" "aes67.cpp" "usb_stick.cpp" "usb_audio.cpp")
     list(APPEND requires usb esp_eth esp_netif lwip)
 endif()
 idf_component_register(
