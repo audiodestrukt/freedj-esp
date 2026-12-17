@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Deck event types and the DJ2Go decoder are shared with the A1S firmware (../../../src).
 set(srcs "main.cpp" "audio_out.cpp" "sd.cpp" "library.cpp" "stream.cpp" "display.cpp" "ui.cpp" "mp3_impl.c"
-         "lvgl_mem.c" "rekordbox.cpp" "vinyl.cpp" "as5600.cpp" "panel_gpio.cpp"
+         "lvgl_mem.c" "rekordbox.cpp" "pdb.cpp" "vinyl.cpp" "as5600.cpp" "panel_gpio.cpp"
          "../../../src/wsola.cpp" "../../../src/timecode.cpp"
          "../../../src/dj2go.cpp" "../../../src/xdj_midi.cpp" "../../../src/deck_event.cpp")
 set(requires esp_timer esp_adc esp_driver_i2s esp_driver_i2c esp_driver_gpio esp_driver_sdmmc esp_driver_spi
@@ -16,7 +16,7 @@ if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s3")
         list(APPEND requires esp_driver_usb_serial_jtag)
     endif()
 else()
-    list(APPEND srcs "usb_midi.cpp" "net.cpp" "prolink.cpp" "usb_stick.cpp" "usb_audio.cpp")
+    list(APPEND srcs "usb_midi.cpp" "net.cpp" "prolink.cpp" "nfsd.cpp" "usb_stick.cpp" "usb_audio.cpp")
     list(APPEND requires usb esp_eth esp_netif lwip)
 endif()
 idf_component_register(

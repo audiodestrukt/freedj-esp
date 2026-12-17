@@ -11,6 +11,37 @@ playing (see the README's *Audio health* section). Unless noted, it's
 the panel**, so they read high. From 2026-10-31 on, "screen fps" counts
 frames LVGL actually rendered and flushed.
 
+## 2026-12-13: our USB stick on Link
+
+- With a stick in, the status marks our USB slot loaded (0x6f = 0, 0x75 = 1)
+  and media queries (0x05, port 50002) get a CDJ-3000-layout media response
+  (slot 3, "FREEDJ USB", the stick's rekordbox track count), sent to the
+  asker and broadcast: a host running several decks (Overdeck) binds 50002
+  once per deck with SO_REUSEPORT and Linux gives our unicast to one socket
+  only. nfsd serves the stick from the moment it mounts whenever nothing is
+  loaded (an MNT at 13.9 s, before the scan ended, had found nothing), so a
+  peer's LINK list can browse it. Pulling the stick withdraws it (status,
+  answers, nfsd) before unmount.
+- Measured: nfsd serving /usb 4.1 s from boot; scan 218 tracks at 17.2 s →
+  "our USB on Link: 218"; the handheld's media query answered at 20.7 s.
+  From a host: export.pdb (491 KB) over NFS in 3.07 s, parsed by
+  freedj-3000's reader as 226 tracks; TCP 12523 refused in 8 ms.
+- NFS file handles now carry a random per-boot number, so a peer's handles
+  from before a reboot read as stale.
+
+## 2026-12-13: Link: player number negotiation, followed by a mixer
+
+- PLAYER No. AUTO as freedj-3000 and the players do it: hello x3, 3 s listening, claim stages
+  1-3 (300 ms apart), defended numbers skipped, ours defended. Lowest free number first. Was a
+  fixed player 2, which collided with an XDJ-1000MK2 on the same network; now claims player 1
+  (XDJ on 2, Overdeck's decks on 3 and 4) in 2.7 s after the 3 s watch.
+- Followed by freedj-3000's FOLLOW / Overdeck's `[players]`: the status names the track by its
+  rekordbox ID (`pdb.cpp`, ported from cdj2000: export.pdb's track table read once per export,
+  then a lookup; 632-656 ms the first time on a 218-track stick), `nfsd.cpp` serves the
+  loaded track's media over NFSv2 (ported from cdj2000, by path through the VFS; 8 KB reads,
+  buffers in PSRAM), and CDJ-3000 Absolute Position packets go to each device every 30 ms.
+  On the handheld: the track loads (5.6 MB read in 896 calls), the waveform follows.
+
 ## 2026-12-05: Freenove S3 on battery: power-off dialog, battery gauge, volume, touch calibration
 
 - Power-off (`power.cpp`): the board has no switch or latch. Hold PLAY 3 s (jog still: PLAY +

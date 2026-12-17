@@ -8,7 +8,12 @@
 // Reference: https://djl-analysis.deepsymmetry.org/
 //   50000  announce / keep-alive, broadcast every 1.5 s
 //   50001  beat packets, broadcast once per beat by each playing player
-//   50002  status packets, unicast to every known device ~5 times a second
+//   50002  status packets, unicast to every known device ~5 times a second;
+//          also media queries (0x05) about our USB, answered (0x06) there
+//   50001  also CDJ-3000 Absolute Position packets, unicast to every known
+//          device every 30 ms while a track is loaded (the playhead in ms):
+//          freedj-3000's FOLLOW (and Overdeck's follow = N) places its
+//          mirror's playhead by them, lighting and video tools follow them
 // The task runs on core 0. Not called `link`: that's a POSIX function.
 #include <stdint.h>
 
@@ -37,6 +42,10 @@ struct Ours {
     // The loaded track's rekordbox ID (export.pdb), named in our status so a
     // peer can find it on our media; 0 = not known (the status's old value).
     uint32_t trackId = 0;
+    // For the position packets: the track's length (whole seconds) and the
+    // playhead (ms into the track, as heard).
+    uint32_t trackLenS = 0;
+    uint32_t playheadMs = 0;
     // The next beat as it will be heard, for our beat packets: when
     // (esp_timer us; 0 = none), its number and position in the bar.
     int64_t  nextBeatUs = 0;
@@ -44,10 +53,18 @@ struct Ours {
     uint8_t  nextBeatInBar = 0;
 };
 
+// player 0: PLAYER No. AUTO (the lowest of 1..4 free on the network, moving if
+// another device takes it).
 void begin(uint8_t player, const char* name);
+uint8_t player();               // our Link player number, 0 until picked
 // The tempo master to follow; false if there is none, or if we are it.
 bool master(Master& out);       // cheap, any task
 void publish(const Ours& o);    // cheap, any task
+// Our USB as Link media: `tracks` rekordbox tracks on the stick (0 = no
+// stick, or none analysed). Non-zero marks our USB slot loaded in status and
+// answers peers' media queries (port 50002), so a mixer's or player's LINK
+// list shows the stick; it then reads export.pdb and the files over nfsd.
+void setUsbMedia(uint16_t tracks);
 // One line for the status report: address, peers, master.
 void summary(char* out, int n);
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "prolink.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +20,9 @@ namespace prolink {
 static const char* TAG = "link";
 
 constexpr uint16_t kPortAnnounce = 50000, kPortBeat = 50001, kPortStatus = 50002;
-constexpr uint8_t kAnnounce = 0x06, kBeat = 0x28, kStatus = 0x0a;
+constexpr uint8_t kAnnounce = 0x06, kBeat = 0x28, kStatus = 0x0a, kAbsPosition = 0x0b;
+constexpr uint8_t kMediaQuery = 0x05, kMediaResponse = 0x06;
+constexpr int64_t kPositionEveryUs = 30000;     // a CDJ-3000 sends one about every 30 ms
 // Port 50001 control packets (Deep Symmetry's analysis; freedj-3000 for the
 // handoff, tested against an XDJ-1000MK2).
 constexpr uint8_t kFaderStart = 0x02, kOnAir = 0x03, kMasterReq = 0x26, kMasterRsp = 0x27, kSyncCtl = 0x2a;
@@ -88,7 +91,24 @@ constexpr int kMaxPeers = 8;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static Peer   s_peers[kMaxPeers];      // guarded by s_mux
 static Ours   s_ours;                  // guarded by s_mux
-static uint8_t s_player;
+static volatile uint8_t s_player;     // 0 until picked (auto)
+static volatile uint16_t s_usbTracks; // rekordbox tracks on our stick, 0 = no Link media
+// Player number negotiation, as freedj-3000 (crates/app/src/prodj.rs
+// claim_number) and the players do it on port 50000: "coming online" x3,
+// then claim stages 1-3, three packets each, 300 ms apart. A device that
+// holds the number answers with a defense (0x08) and we try another. Once
+// ours, we defend it against later claims. PLAYER No. AUTO (begin() with 0)
+// listens 3 s first and takes the lowest free number (we're a player: the
+// low numbers are the players', and a mixer follows them by number; the
+// OpenDeck decks Overdeck runs pick from 4 up).
+static bool    s_auto;
+static uint8_t s_preferred;
+static int64_t s_numSeenUs[8];         // last keep-alive for each number from another device
+static bool    s_claimed;              // finished claiming s_player
+static uint8_t s_defended;             // a defense of this number arrived while claiming it
+static bool    s_reclaim;              // we hold it, but another device says it's theirs
+constexpr uint8_t kHello = 0x0a, kClaim1 = 0x00, kClaim2 = 0x02, kClaim3 = 0x04, kDefense = 0x08;
+constexpr int64_t kClaimStepUs = 300000, kClaimWatchUs = 3000000;
 static char   s_name[20];
 // Tempo master state, guarded by s_mux.
 static bool     s_weMaster, s_wantMaster;
@@ -167,9 +187,16 @@ static void onAnnounce(const uint8_t* d, int n, int64_t now)
 {
     if (!isLink(d, n) || d[0x0a] != kAnnounce || n < 0x30) return;
     const uint8_t player = d[0x24];
-    if (player == s_player || player == 0) return;
     uint32_t ip;
     memcpy(&ip, d + 0x2c, 4);
+    if (player >= 1 && player < 8 && ip != net::ip()) {
+        s_numSeenUs[player] = now;
+        // Another device announcing our number without claiming it. AUTO
+        // moves, unless it has the lower address (two AUTO decks that
+        // finished together: only the higher one moves).
+        if (player == s_player && s_claimed && s_auto && ntohl(net::ip()) > ntohl(ip)) s_reclaim = true;
+    }
+    if (player == s_player || player == 0) return;
     taskENTER_CRITICAL(&s_mux);
     peerFor(player, ip, now);
     taskEXIT_CRITICAL(&s_mux);
@@ -223,6 +250,59 @@ static void onStatus(const uint8_t* d, int n, uint32_t fromIp, int64_t now)
 
 // Port 50001, other than beats: master handoff, sync control, mixer.
 static void onControl(const uint8_t* d, int n, uint32_t fromIp, int sock);
+
+static void sendTo(int s, uint32_t ip, uint16_t port, const uint8_t* d, int n);
+
+// A media query (0x05, port 50002): "what is in slot S of player P?" Two
+// layouts, as freedj-3000 parses them: a player's (0x30 bytes: D at 0x21,
+// IP at 0x24, target and slot as u32 ending 0x2b / 0x2f) and Beat Link's
+// (the same fields five bytes on). We answer for our USB (slot 3, or 0) with
+// a media response (0xc0 bytes, as a CDJ-3000 answers) to the IP in the
+// query and, if different, to where it came from.
+static void onMediaQuery(int ss, const uint8_t* d, int n, uint32_t fromIp)
+{
+    const int o = n >= 0x30 && n <= 0x34 ? 0 : n >= 0x35 ? 5 : -1;
+    if (o < 0) return;
+    const uint8_t target = d[0x2b + o], slot = d[0x2f + o];
+    uint32_t rip;
+    memcpy(&rip, d + 0x24 + o, 4);
+    const uint16_t tracks = s_usbTracks;
+    if (target != s_player || !s_player || !tracks || (slot != 3 && slot != 0)) return;
+    uint8_t p[0xc0] = {};
+    memcpy(p, kMagic, 10);
+    p[0x0a] = kMediaResponse;
+    memcpy(p + 0x0b, s_name, 20);
+    p[0x1f] = 0x01;
+    p[0x21] = s_player;
+    put16(p + 0x22, 0xc0 - 0x24);
+    put32(p + 0x24, s_player);
+    put32(p + 0x28, 3);
+    auto utf16 = [&](int at, const char* s, int max) { for (int i = 0; s[i] && i < max; i++) p[at + 2 * i + 1] = s[i]; };
+    utf16(0x2c, "FREEDJ USB", 31);   // name
+    utf16(0x6c, "2026-12-13", 12);   // creation date
+    utf16(0x84, "1000", 4);
+    put16(p + 0xa6, tracks);
+    p[0xaa] = 0x01;                  // rekordbox media
+    // Playlists, total and free bytes: 0 (not read).
+    // Broadcast too: a host running several decks (Overdeck) binds 50002
+    // once per deck with SO_REUSEPORT, and Linux hands a unicast from us to
+    // one of those sockets only, always the same one, so the deck being
+    // browsed may never see it. Every socket gets a broadcast.
+    sendTo(ss, rip, kPortStatus, p, sizeof p);
+    if (fromIp != rip) sendTo(ss, fromIp, kPortStatus, p, sizeof p);
+    if (const uint32_t ip = net::ip()) sendTo(ss, ip | ~net::netmask(), kPortStatus, p, sizeof p);
+    static uint32_t s_lastAsker;
+    if (fromIp != s_lastAsker) {
+        s_lastAsker = fromIp;
+        ESP_LOGI(TAG, "media query from " IPSTR ": our USB, %u tracks", IP2STR((esp_ip4_addr_t*)&fromIp), tracks);
+    }
+}
+
+void setUsbMedia(uint16_t tracks)
+{
+    if (tracks != s_usbTracks) ESP_LOGI(TAG, "our USB on Link: %u rekordbox tracks", tracks);
+    s_usbTracks = tracks;
+}
 
 bool master(Master& out)
 {
@@ -352,13 +432,16 @@ static int buildStatus(uint8_t* p, const Ours& o, uint32_t counter)
     p[0x29] = o.loaded ? 0x03 : 0;
     p[0x2a] = o.loaded ? 0x01 : 0;
     if (o.loaded && o.trackId) put32(p + 0x2c, o.trackId);
-    // Our USB and SD slots read as empty. The template came from an XDJ with a
-    // stick in (0x6f = 0x00, "USB loaded"), so peers listed our USB under LINK
-    // and then failed to browse it ("link error"): we answer neither media
-    // queries nor the dbserver (TCP 12523). freedj-3000 serves its media; we don't.
+    // Our USB slot reads loaded while a stick with a rekordbox export is in
+    // (we answer media queries and serve it over nfsd); SD always reads empty.
+    // There is no dbserver (TCP 12523): freedj-3000 and Overdeck fall back to
+    // export.pdb over NFS, but a Pioneer player lists the stick and then
+    // can't browse it ("link error").
+    const bool usb = s_usbTracks > 0;
     p[0x6a] = 0x04; p[0x6b] = 0x04;   // no USB / SD activity
-    p[0x6f] = 0x04; p[0x73] = 0x04;   // USB / SD local: no media
-    p[0x75] = 0x00;                   // no Link media on our side
+    p[0x6f] = usb ? 0x00 : 0x04;      // USB local: loaded / none
+    p[0x73] = 0x04;                   // SD local: none
+    p[0x75] = usb ? 0x01 : 0x00;      // Link media available
     p[0x7b] = !o.loaded ? 0x00 : o.emergencyLoop ? 0x12 : o.playing ? 0x03 : 0x05;
     memcpy(p + 0x7c, "0.1 ", 4);
     bool master;
@@ -425,6 +508,26 @@ static int buildBeat(uint8_t* p, const Ours& o)
     p[0x5c] = (uint8_t)bib;
     p[0x5f] = s_player;
     return 0x60;
+}
+
+// CDJ-3000 Absolute Position packet (0x0b, 0x3c bytes), as freedj-3000's
+// build_abs_position: the track's length in whole seconds, the playhead in
+// ms, the pitch as signed percent x 100 (+3.26 % = 326) and the effective
+// BPM x 10 (ffffffff = none).
+static int buildPosition(uint8_t* p, const Ours& o)
+{
+    memset(p, 0, 0x3c);
+    memcpy(p, kMagic, 10);
+    p[0x0a] = kAbsPosition;
+    memcpy(p + 0x0b, s_name, 20);
+    p[0x1f] = 0x02;
+    p[0x21] = s_player;
+    put16(p + 0x22, 0x3c - 0x24);
+    put32(p + 0x24, o.trackLenS);
+    put32(p + 0x28, o.playheadMs);
+    put32(p + 0x2c, (uint32_t)(int32_t)lroundf((o.pitch - 1.0f) * 10000.0f));
+    put32(p + 0x38, o.trackBpm > 0 ? (uint32_t)lroundf(o.trackBpm * o.pitch * 10.0f) : 0xFFFFFFFF);
+    return 0x3c;
 }
 
 static void onControl(const uint8_t* d, int n, uint32_t fromIp, int sock)
@@ -507,11 +610,141 @@ static int udpSocket(uint16_t port)
     return s;
 }
 
+// A port-50000 packet: magic, type, name, 01 <structure>, length.
+static int claimHeader(uint8_t* p, uint8_t kind, uint8_t structure, int len)
+{
+    memset(p, 0, len);
+    memcpy(p, kMagic, 10);
+    p[0x0a] = kind;
+    memcpy(p + 0x0c, s_name, 20);
+    p[0x20] = 0x01;
+    p[0x21] = structure;
+    put16(p + 0x22, len);
+    return len;
+}
+
+// Port 50000: claims and defenses, then keep-alives. Our own broadcasts come
+// back to us and are skipped.
+static void onPort50000(int sa, const uint8_t* d, int n, uint32_t fromIp, uint16_t fromPort, int64_t now)
+{
+    if (!isLink(d, n) || fromIp == net::ip()) return;
+    const uint8_t kind = d[0x0a];
+    if (kind == kDefense && n >= 0x25) {
+        if (d[0x24] && d[0x24] == s_player) {
+            if (!s_claimed) s_defended = d[0x24];
+            else if (s_auto) { s_reclaim = true; ESP_LOGW(TAG, "player %u: another device says it's theirs, claiming a new number", s_player); }
+        }
+        return;
+    }
+    uint8_t claim = 0;
+    if (kind == kClaim2 && n >= 0x32 && d[0x0b] == 0) claim = d[0x2e];
+    else if (kind == kClaim3 && n >= 0x26 && d[0x0b] == 0) claim = d[0x24];
+    if (claim) {
+        if (s_claimed && claim == s_player) {   // ours: defend it, to the claimant and broadcast
+            static uint8_t p[0x29];
+            claimHeader(p, kDefense, 0x02, 0x29);
+            p[0x24] = s_player;
+            const uint32_t ip = net::ip();
+            memcpy(p + 0x25, &ip, 4);
+            sendTo(sa, fromIp, kPortAnnounce, p, 0x29);
+            sendTo(sa, ip | ~net::netmask(), kPortAnnounce, p, 0x29);
+            ESP_LOGI(TAG, IPSTR " claims player %u, ours: defending", IP2STR((esp_ip4_addr_t*)&fromIp), claim);
+        }
+        return;
+    }
+    (void)fromPort;
+    onAnnounce(d, n, now);
+}
+
+// Take packets on 50000 until `untilUs` (the claim's waits).
+static void pump(int sa, int64_t untilUs)
+{
+    static uint8_t buf[512];
+    for (int64_t now; (now = esp_timer_get_time()) < untilUs;) {
+        fd_set rd;
+        FD_ZERO(&rd);
+        FD_SET(sa, &rd);
+        const int64_t w = untilUs - now;
+        timeval tv = {(long)(w / 1000000), (long)(w % 1000000)};
+        if (select(sa + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+        sockaddr_in from;
+        socklen_t fl = sizeof from;
+        const int n = recvfrom(sa, buf, sizeof buf, 0, (sockaddr*)&from, &fl);
+        if (n > 0) onPort50000(sa, buf, n, from.sin_addr.s_addr, ntohs(from.sin_port), esp_timer_get_time());
+        logNewPeer();
+    }
+}
+
+static bool numberUsed(uint8_t n, int64_t now) { return s_numSeenUs[n] && now - s_numSeenUs[n] < kForgetUs; }
+
+// Claim a player number (blocks ~3-6 s). hello: the "coming online" packets
+// first (at start-up only).
+static void claimNumber(int sa, bool hello)
+{
+    static uint8_t p[0x40];
+    const uint32_t ip = net::ip(), bcast = ip | ~net::netmask();
+    uint8_t mac[6];
+    net::mac(mac);
+    s_claimed = false;
+    const int64_t t0 = esp_timer_get_time();
+    if (hello) {
+        for (int i = 0; i < 3; i++) {
+            const int len = claimHeader(p, kHello, 0x04, 0x26);
+            p[0x24] = 0x01;                    // a player
+            p[0x25] = 0x40;
+            sendTo(sa, bcast, kPortAnnounce, p, len);
+            pump(sa, esp_timer_get_time() + kClaimStepUs);
+        }
+    }
+    if (s_auto) pump(sa, t0 + kClaimWatchUs);  // hear the numbers already in use
+    uint8_t tried[8] = {};
+    for (;;) {
+        uint8_t n = s_preferred;
+        if (s_auto) {
+            n = 0;
+            const int64_t now = esp_timer_get_time();
+            for (uint8_t c = 1; c <= 6 && !n; c++) if (!numberUsed(c, now) && !tried[c]) n = c;
+            if (!n) { n = s_preferred ? s_preferred : 1; ESP_LOGW(TAG, "no free player number: using %u", n); }
+        }
+        s_player = n;
+        s_defended = 0;
+        ESP_LOGI(TAG, "claiming player %u%s", n, s_auto ? " (AUTO)" : "");
+        bool lost = false;
+        for (uint8_t stage = 1; stage <= 3 && !lost; stage++) {
+            for (uint8_t counter = 1; counter <= 3 && !lost; counter++) {
+                int len;
+                if (stage == 1) {
+                    len = claimHeader(p, kClaim1, 0x03, 0x2c);
+                    p[0x24] = counter; p[0x25] = 0x01;
+                    memcpy(p + 0x26, mac, 6);
+                } else if (stage == 2) {
+                    len = claimHeader(p, kClaim2, 0x03, 0x32);
+                    memcpy(p + 0x24, &ip, 4);
+                    memcpy(p + 0x28, mac, 6);
+                    p[0x2e] = n; p[0x2f] = counter; p[0x30] = 0x01; p[0x31] = s_auto ? 0x01 : 0x02;
+                } else {
+                    len = claimHeader(p, kClaim3, 0x03, 0x26);
+                    p[0x24] = n; p[0x25] = counter;
+                }
+                sendTo(sa, bcast, kPortAnnounce, p, len);
+                pump(sa, esp_timer_get_time() + kClaimStepUs);
+                lost = s_defended == n || (s_auto && numberUsed(n, esp_timer_get_time()));
+            }
+        }
+        if (lost && s_auto && !tried[n]) { ESP_LOGI(TAG, "player %u is taken; trying another number", n); tried[n] = 1; continue; }
+        if (lost) ESP_LOGW(TAG, "player %u is in use by another device; keeping it", n);
+        break;
+    }
+    s_claimed = true;
+    s_reclaim = false;
+    ESP_LOGI(TAG, "player %u is ours", s_player);
+}
+
 static void task(void*)
 {
     const int sa = udpSocket(kPortAnnounce), sb = udpSocket(kPortBeat), ss = udpSocket(kPortStatus);
     static uint8_t buf[512], out[sizeof kStatusTemplate];
-    int64_t nextAnnounce = 0, nextStatus = 0, lastMasterReq = 0;
+    int64_t nextAnnounce = 0, nextStatus = 0, nextPosition = 0, lastMasterReq = 0;
     uint32_t counter = 0, lastIp = 0, lastBeatSent = 0;
     // The beat we're waiting to send. Held here, because the audio task's
     // "next beat" moves on as soon as the beat passes, and a wake-up a
@@ -525,6 +758,10 @@ static void task(void*)
         // Packets wake us at once; the timeout paces our sends, and wakes us
         // in time for our next beat.
         int64_t waitUs = 50000;
+        if (nextPosition) {
+            const int64_t to = nextPosition - esp_timer_get_time();
+            if (to < waitUs) waitUs = to < 1000 ? 1000 : to;
+        }
         if (pending) {
             const int64_t to = pend.nextBeatUs - esp_timer_get_time();
             if (to < waitUs) waitUs = to < 1000 ? 1000 : to;
@@ -543,8 +780,11 @@ static void task(void*)
                     if (n > 0x0a && buf[0x0a] == kBeat) onBeat(buf, n, from.sin_addr.s_addr, now);
                     else onControl(buf, n, from.sin_addr.s_addr, sb);
                 }
-                else if (s == ss) onStatus(buf, n, from.sin_addr.s_addr, now);
-                else onAnnounce(buf, n, now);
+                else if (s == ss) {
+                    if (isLink(buf, n) && buf[0x0a] == kMediaQuery) onMediaQuery(ss, buf, n, from.sin_addr.s_addr);
+                    else onStatus(buf, n, from.sin_addr.s_addr, now);
+                }
+                else onPort50000(sa, buf, n, from.sin_addr.s_addr, ntohs(from.sin_port), now);
                 logNewPeer();
                 logNote();
             }
@@ -557,6 +797,14 @@ static void task(void*)
         }
         if (!ip) continue;
         const int64_t now = esp_timer_get_time();
+        // A number first (at start-up, and again if ours is taken).
+        if (!s_claimed || s_reclaim) {
+            static bool hello = true;
+            claimNumber(sa, hello);
+            hello = false;
+            continue;
+        }
+        if (!s_player) continue;   // not on Link until we have a number
         const uint32_t bcast = ip | ~net::netmask();
         // Our beat: send it when it's heard.
         {
@@ -617,6 +865,24 @@ static void task(void*)
             const int n = buildAnnounce(out, ip, mac);
             sendTo(sa, bcast, kPortAnnounce, out, n);
         }
+        // Position every 30 ms while a track is loaded, to each device.
+        if (now >= nextPosition) {
+            Ours o;
+            uint32_t ips[kMaxPeers];
+            int np = 0;
+            taskENTER_CRITICAL(&s_mux);
+            o = s_ours;
+            for (const auto& p : s_peers)
+                if (p.seenUs && now - p.seenUs < kForgetUs && p.ip) ips[np++] = p.ip;
+            taskEXIT_CRITICAL(&s_mux);
+            if (o.loaded && o.trackLenS) {
+                const int n = buildPosition(out, o);
+                for (int i = 0; i < np; i++) sendTo(sb, ips[i], kPortBeat, out, n);
+                nextPosition = (nextPosition && now - nextPosition < kPositionEveryUs ? nextPosition : now) + kPositionEveryUs;
+            } else {
+                nextPosition = now + 200000;   // nothing loaded: look again soon
+            }
+        }
         // Status 5x a second, and at once when our master flag changes: an
         // outgoing master waits to see the new one claim it.
         static bool sentMaster = false;
@@ -638,9 +904,13 @@ static void task(void*)
     }
 }
 
+uint8_t player() { return s_player; }
+
 void begin(uint8_t player, const char* name)
 {
-    s_player = player;
+    s_preferred = player;
+    s_player = 0;                  // until claimed
+    s_auto = player == 0;
     memset(s_name, 0, sizeof s_name);
     memcpy(s_name, name, strnlen(name, sizeof s_name));   // NUL padded, not terminated: 20 bytes on the wire
     // Above the UI and loader so beat packets are timestamped promptly.

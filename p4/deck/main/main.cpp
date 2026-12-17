@@ -40,6 +40,8 @@
 #include "library.h"
 #include "net.h"
 #include "prolink.h"
+#include "nfsd.h"
+#include "pdb.h"
 #include "rekordbox.h"
 #include "sd.h"
 #include "stream.h"
@@ -108,7 +110,7 @@ constexpr int      kThruFill  = 512;
 constexpr int      kThruSlack = 64;
 // ──────────────────────────────────────────────────────────────────────────────
 
-constexpr uint8_t  kLinkPlayer = 2;      // our Pro DJ Link player number
+constexpr uint8_t  kLinkPlayer = 0;      // our Pro DJ Link player number: 0 = auto (lowest free of 1..4)
 // Audio queued between the audio task and the speaker: the I2S driver's
 // default 6 DMA buffers x 240 frames, plus about half a block in flight.
 constexpr int      kOutLatencyFrames = 6 * 240 + kBlock / 2;
@@ -132,6 +134,9 @@ struct LoadReq {
     char anlz[200] = "";
 };
 static QueueHandle_t s_loadReq;     // LoadReq → loader
+// The loaded track's rekordbox ID (from its media's export.pdb; 0 = none), named
+// in our Link status so a peer can load it from our NFS export. Loader writes.
+static volatile uint32_t s_trackId;
 static QueueHandle_t s_loadDone;    // bool ok, loader → audio task
 static QueueHandle_t s_ejected;     // bool, loader → audio task: the loaded track's stick is gone
 static SemaphoreHandle_t s_ejectDone;   // loader → USB task: nothing open on the stick
@@ -178,17 +183,64 @@ static void onMidiPacket(const uint8_t p[4])
 
 // Owns the SD card: opens tracks on request and keeps the stream window
 // filled. Runs on core 0, away from the audio task.
+// What nfsd exports: the loaded track's media, else the stick while it is
+// mounted (so a peer's LINK list can browse it; from the mount, not after
+// the ~15 s library scan, or an early MNT finds nothing). Loader task only.
+static const char* s_loadedRoot;   // usb_stick::kMount, sd::kMount or nullptr
+static uint16_t s_usbTracks;       // rekordbox tracks on the stick, as Link media
+static bool s_stickGone;           // being ejected: mounted() may still say yes
+static void serveMedia()
+{
+    const bool stick = usb_stick::mounted() && !s_stickGone;
+    nfsd::setRoot(s_loadedRoot ? s_loadedRoot : stick ? usb_stick::kMount : nullptr);
+}
+
+// The stick's rekordbox tracks, recounted when the library changes (a scan
+// finished, the stick came out), for our media answer on Link.
+static void countUsbTracks()
+{
+    static uint32_t seen = UINT32_MAX;
+    static bool wasIn;
+    const bool in = usb_stick::mounted();
+    if (in != wasIn) {
+        wasIn = in;
+        if (in) s_stickGone = false;
+        serveMedia();
+    }
+    const uint32_t gen = library::generation();
+    if (gen == seen) return;
+    seen = gen;
+    const library::Ptr lib = library::get();
+    const size_t m = strlen(usb_stick::kMount);
+    int n = 0;
+    for (int i = 0; lib && i < lib->size(); i++)
+        if (lib->anlz(i)[0] && !strncmp(lib->path(i), usb_stick::kMount, m) && lib->path(i)[m] == '/') n++;
+    s_usbTracks = n > 0xffff ? 0xffff : n;
+    prolink::setUsbMedia(s_usbTracks);
+    serveMedia();
+}
+
 static void loaderTask(void*)
 {
     static LoadReq req;           // static: 400 bytes, keep off the stack
     static char openPath[200];    // what the stream has open
     for (;;) {
+        countUsbTracks();
         if (xQueueReceive(s_loadReq, &req, 0) == pdTRUE && req.eject) {
-            // The stick was pulled. Close the stream if it reads from it,
-            // tell the deck, then let the USB task unmount.
-            if (s_stream.isOpen() && !strncmp(openPath, usb_stick::kMount, strlen(usb_stick::kMount))) {
+            // The stick was pulled. Stop serving it, close the stream if it
+            // reads from it and tell the deck, then let the USB task unmount.
+            s_usbTracks = 0;
+            s_stickGone = true;
+            prolink::setUsbMedia(0);
+            const bool fromStick = s_stream.isOpen() && !strncmp(openPath, usb_stick::kMount, strlen(usb_stick::kMount));
+            if (fromStick) {
                 s_stream.detach();   // file closed; the decoded audio stays for an emergency loop
                 openPath[0] = 0;
+            }
+            if (s_loadedRoot == usb_stick::kMount) s_loadedRoot = nullptr;
+            serveMedia();
+            vTaskDelay(pdMS_TO_TICKS(250));   // nfsd closes what it has open on its next idle tick
+            if (fromStick) {
                 const bool gone = true;
                 xQueueOverwrite(s_ejected, &gone);
             }
@@ -196,6 +248,7 @@ static void loaderTask(void*)
         } else if (req.path[0]) {
             bool ok = s_stream.open(req.path);
             strlcpy(openPath, ok ? req.path : "", sizeof openPath);
+            s_trackId = 0;
             req.path[0] = 0;                  // handled
             spareGrid().beats.clear();
             spareGrid().preview.clear();
@@ -209,6 +262,18 @@ static void loaderTask(void*)
             // Prefill ~1 s before handing over so PLAY starts clean.
             while (ok && s_stream.buffered() < 44100 && s_stream.service()) {}
             xQueueSend(s_loadDone, &ok, portMAX_DELAY);
+            // On Link: the track by its rekordbox ID, its media over NFS. The
+            // export's track table is read once per stick (~0.2 s), after the
+            // handover so the load doesn't wait for it.
+            const char* root = !strncmp(openPath, usb_stick::kMount, strlen(usb_stick::kMount)) ? usb_stick::kMount
+                             : !strncmp(openPath, sd::kMount, strlen(sd::kMount)) ? sd::kMount : nullptr;
+            s_loadedRoot = ok ? root : nullptr;
+            serveMedia();
+            if (ok && root && req.anlz[0]) {
+                const int64_t t0 = esp_timer_get_time();
+                s_trackId = pdb::idFor(root, req.anlz);
+                ESP_LOGI(TAG, "rekordbox id %u (%s, %.0f ms)", (unsigned)s_trackId, root, (esp_timer_get_time() - t0) / 1000.0);
+            }
         }
         if (!s_stream.service()) vTaskDelay(pdMS_TO_TICKS(5) ? pdMS_TO_TICKS(5) : 1);
         // Full speed until ~8 s are decoded ahead (after a load or a needle
@@ -1151,6 +1216,8 @@ static void reporterTask(void*)
         static char link[160];
         prolink::summary(link, sizeof link);
         ESP_LOGI(TAG, "  link: %s", link);
+        nfsd::summary(link, sizeof link);
+        ESP_LOGI(TAG, "  media: %s", link);
         if (r.synced)
             ESP_LOGI(TAG, "  sync: phase error avg %.1f / max %.1f ms (offset %+d ms)",
                      r.syncErrAvgMs, r.syncErrMaxMs, s_syncOffsetMs);
@@ -1401,6 +1468,13 @@ static void audioTask(void*)
             o.emergencyLoop = d.emergency && d.playing;
             o.sync = d.sync;
             o.pitch = speed;
+            if (d.loaded) {
+                o.trackId = s_trackId;
+                const double fileRate = s_stream.sampleRate() ? s_stream.sampleRate() : kRate;
+                o.trackLenS = (uint32_t)(s_stream.frames() / fileRate);
+                const double ms = heardMs(d, speed) - s_syncOffsetMs;
+                o.playheadMs = ms > 0 ? (uint32_t)ms : 0;
+            }
             if (d.loaded && !grid().empty()) {
                 const double ms = heardMs(d, speed);
                 const double b = grid().beatAt(ms);
@@ -1595,6 +1669,7 @@ extern "C" void app_main(void)
     ui::splashStatus("network");
     net::begin();
     prolink::begin(kLinkPlayer, "FREEDJ-ESP");
+    nfsd::begin();
     xTaskCreatePinnedToCore(loaderTask, "loader", 32768, nullptr, 4, nullptr, 0);
     ui::splashStatus("audio");
     s_audioUp = xSemaphoreCreateBinary();

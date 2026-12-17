@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "net.h"
 #include "prolink.h"
+#include "nfsd.h"
 #include "usb_audio.h"
 #include "usb_midi.h"
 #include "usb_stick.h"
@@ -45,6 +46,7 @@ bool linkUp() { return false; }
 
 namespace prolink {
 void begin(uint8_t, const char*) {}
+uint8_t player() { return 0; }
 bool master(Master& out) { out = Master{}; return false; }
 void publish(const Ours&) {}
 void summary(char* out, int n) { snprintf(out, n, "none (A1S: no network)"); }
@@ -53,4 +55,11 @@ void requestMaster() {}
 int takeRemoteSync() { return 0; }
 int takeFaderStart() { return 0; }
 bool onAir() { return false; }
+void setUsbMedia(uint16_t) {}
 } // namespace prolink
+
+namespace nfsd {
+void begin() {}
+void setRoot(const char*) {}
+void summary(char* out, int n) { snprintf(out, n, "none (no network)"); }
+} // namespace nfsd
