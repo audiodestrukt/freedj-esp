@@ -308,6 +308,26 @@ Common run targets (all under `make -C native`):
   Similarity (WSOLA) For High Quality Time-Scale Modification of Speech",
   ICASSP 1993.
 
+### DJ-Tech Kontrol One (`4A44:0001`)
+
+Plug-and-play over USB MIDI in single-deck mode (`DeckA`), including bidirectional LED feedback on bulk OUT (`0x02`). All four positions of the hardware 1–4 deck selector switch control `DeckA`.
+
+| Control | Normal | With `Shift` (`0x1A`) | LED Feedback |
+| :--- | :--- | :--- | :--- |
+| **Play / Cue / Sync** | Play/Pause, Cue, Sync | — | Lit when active / ready |
+| **Jog Wheel** | Nudge (playing) / Scrub (paused) | — | — |
+| **Pitch Fader** | Tempo adjust (centre detent = `0 %`) | — | — |
+| **Pitch `-` / `+`** | Tempo Reset (`0 %`) / Tempo Range | — | — |
+| **Encoder 1 (Turn / Push)** | Browse track list / Load to Deck A | — | — |
+| **Encoder 2 (Turn / Push)** | Beat Jump (`±1` beat) / Browser Back | Beat Jump (`±4` beats) / — | — |
+| **Encoder 3 (Turn / Push)** | Prev / Next Memory Cue / Add Memory | — / Delete Memory Cue | — |
+| **Encoder 4 (Push)** | Headphone Cue (`PFL`) | — | — |
+| **Pads Row 1 (`1`–`4`)** | Trigger / Set Hot Cues A–D | Delete Hot Cues A–D | Lit when Hot Cue is set |
+| **Pads Row 2 (`1`–`4`)** | Trigger / Set Hot Cues E–H | Delete Hot Cues E–H | Lit when Hot Cue is set |
+| **Pads Row 3 (`1`–`4`)** | Beat Loop `1`, `2`, `4`, `8` beats | Quantize, Key Lock, Slip, Reverse | Lit when mode is active |
+| **Pads Row 4 (`1`–`3`)** | Loop In, Loop Out, Reloop / Exit | — | Pad 3 lit while looping |
+| **Pads Row 4 (`4`)** | Halve Loop (`1/2x`) | Double Loop (`2x`) | — |
+
 ## License
 
 Copyright (c) 2026 Dan Newcome.

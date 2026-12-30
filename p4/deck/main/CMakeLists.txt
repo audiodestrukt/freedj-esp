@@ -4,7 +4,7 @@
 set(srcs "main.cpp" "audio_out.cpp" "sd.cpp" "library.cpp" "stream.cpp" "display.cpp" "ui.cpp" "mp3_impl.c"
          "lvgl_mem.c" "rekordbox.cpp" "pdb.cpp" "vinyl.cpp" "as5600.cpp" "panel_gpio.cpp"
          "../../../src/wsola.cpp" "../../../src/timecode.cpp"
-         "../../../src/dj2go.cpp" "../../../src/xdj_midi.cpp" "../../../src/deck_event.cpp")
+         "../../../src/dj2go.cpp" "../../../src/kontrol_one.cpp" "../../../src/xdj_midi.cpp" "../../../src/deck_event.cpp")
 set(requires esp_timer esp_adc esp_driver_i2s esp_driver_i2c esp_driver_gpio esp_driver_sdmmc esp_driver_spi
              esp_driver_uart esp_lcd fatfs sdmmc esp_event esp_app_format nvs_flash)
 if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s3")
@@ -29,3 +29,4 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PRIVATE WSOLA_NATIVE)
 # minimp3: MP3 only, no stdio/mmap file helpers (we stream via callbacks).
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MINIMP3_ONLY_MP3 MINIMP3_NO_STDIO)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-deprecated-declarations $<$<COMPILE_LANGUAGE:CXX>:-Wno-volatile>)

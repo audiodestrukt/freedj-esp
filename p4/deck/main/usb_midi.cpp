@@ -19,6 +19,7 @@ typedef struct {
     usb_device_handle_t      dev;   // the MIDI device, if any
     usb_transfer_t          *xfer;
     uint8_t                  iface;
+    uint8_t                  ep_out;
     bool                     gone;
     uint16_t                 vid;    // USB vendor of the MIDI device
 } probe_t;
@@ -41,25 +42,51 @@ static void xfer_cb(usb_transfer_t *t)
 
 // Walk the config descriptor for an Audio(1)/MIDI-streaming(3) interface and
 // its bulk IN endpoint.
-static bool find_midi_in(const usb_config_desc_t *cfg, uint8_t *iface, uint8_t *alt,
-                         uint8_t *ep, uint16_t *mps)
+//static bool find_midi_in(const usb_config_desc_t *cfg, uint8_t *iface, uint8_t *alt,
+//                         uint8_t *ep, uint16_t *mps)
+//{
+//    const uint8_t *b = (const uint8_t *)cfg;
+//    bool in_midi = false;
+//    for (int off = 0; off < cfg->wTotalLength && b[off]; off += b[off]) {
+//        const uint8_t *d = b + off;
+//        if (d[1] == USB_B_DESCRIPTOR_TYPE_INTERFACE) {
+//            in_midi = d[5] == 0x01 && d[6] == 0x03;
+//            if (in_midi) { *iface = d[2]; *alt = d[3]; }
+//        } else if (in_midi && d[1] == USB_B_DESCRIPTOR_TYPE_ENDPOINT &&
+//                   (d[2] & 0x80) && (d[3] & 0x03) == USB_BM_ATTRIBUTES_XFER_BULK) {
+//            *ep = d[2];
+//            *mps = d[4] | (d[5] << 8);
+//            return true;
+//        }
+//    }
+//    return false;
+//}
+
+static bool find_midi_eps(const usb_config_desc_t *cfg, uint8_t *iface, uint8_t *alt,
+                          uint8_t *ep_in, uint16_t *mps_in, uint8_t *ep_out)
 {
     const uint8_t *b = (const uint8_t *)cfg;
     bool in_midi = false;
+    *ep_in = 0; *ep_out = 0;
     for (int off = 0; off < cfg->wTotalLength && b[off]; off += b[off]) {
         const uint8_t *d = b + off;
         if (d[1] == USB_B_DESCRIPTOR_TYPE_INTERFACE) {
-            in_midi = d[5] == 0x01 && d[6] == 0x03;
+            if (in_midi && *ep_in) return true;
+            in_midi = (d[5] == 0x01 && d[6] == 0x03);
             if (in_midi) { *iface = d[2]; *alt = d[3]; }
         } else if (in_midi && d[1] == USB_B_DESCRIPTOR_TYPE_ENDPOINT &&
-                   (d[2] & 0x80) && (d[3] & 0x03) == USB_BM_ATTRIBUTES_XFER_BULK) {
-            *ep = d[2];
-            *mps = d[4] | (d[5] << 8);
-            return true;
+                   (d[3] & 0x03) == USB_BM_ATTRIBUTES_XFER_BULK) {
+            if (d[2] & 0x80) {
+                *ep_in = d[2];
+                *mps_in = d[4] | (d[5] << 8);
+            } else {
+                *ep_out = d[2];
+            }
         }
     }
-    return false;
+    return *ep_in != 0;
 }
+
 
 static void print_str(const char *what, const usb_str_desc_t *s)
 {
@@ -114,20 +141,21 @@ static void on_new_dev(uint8_t addr)
     print_str("product", info.str_desc_product);
 
     const usb_config_desc_t *cfg;
-    uint8_t iface, alt, ep; uint16_t mps;
+    uint8_t iface, alt, ep, ep_out = 0; uint16_t mps;
     if (usb_host_get_active_config_descriptor(dev, &cfg) == ESP_OK) dump_config(cfg);
     if (P.dev || usb_host_get_active_config_descriptor(dev, &cfg) != ESP_OK ||
-        !find_midi_in(cfg, &iface, &alt, &ep, &mps)) {
+        !find_midi_eps(cfg, &iface, &alt, &ep, &mps, &ep_out)) {
         usb_host_device_close(P.client, dev);
         return;
     }
-    ESP_LOGI(TAG, "  MIDI streaming: interface %d, bulk IN 0x%02X, %d-byte packets", iface, ep, mps);
+    ESP_LOGI(TAG, "  MIDI streaming: interface %d, bulk IN 0x%02X, OUT 0x%02X, %d-byte packets",
+             iface, ep, ep_out, mps);
     if (usb_host_interface_claim(P.client, dev, iface, alt) != ESP_OK) {
         ESP_LOGE(TAG, "  claim failed");
         usb_host_device_close(P.client, dev);
         return;
     }
-    P.dev = dev; P.iface = iface; P.gone = false; P.vid = dd->idVendor;
+    P.dev = dev; P.iface = iface; P.ep_out = ep_out; P.gone = false; P.vid = dd->idVendor;
     usb_host_transfer_alloc(mps, 0, &P.xfer);
     P.xfer->device_handle = dev;
     P.xfer->bEndpointAddress = ep;
@@ -208,6 +236,28 @@ void powerOn()
     forceFullSpeed();
     ESP_ERROR_CHECK(usb_host_lib_set_root_port_power(true));
     ESP_LOGI(TAG, "USB host up (full-speed root port, for the hub)");
+}
+
+static void out_xfer_cb(usb_transfer_t *t)
+{
+    usb_host_transfer_free(t);
+}
+
+bool sendPacket(const uint8_t p[4])
+{
+    if (!P.dev || P.gone || !P.ep_out) return false;
+    usb_transfer_t *t = nullptr;
+    if (usb_host_transfer_alloc(4, 0, &t) != ESP_OK) return false;
+    memcpy(t->data_buffer, p, 4);
+    t->device_handle = P.dev;
+    t->bEndpointAddress = P.ep_out;
+    t->callback = out_xfer_cb;
+    t->num_bytes = 4;
+    if (usb_host_transfer_submit(t) != ESP_OK) {
+        usb_host_transfer_free(t);
+        return false;
+    }
+    return true;
 }
 
 } // namespace usb_midi

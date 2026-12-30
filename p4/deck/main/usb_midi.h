@@ -13,4 +13,5 @@ void begin(PacketFn onPacket);
 uint16_t vendor();
 // Power the root port once every USB class driver has registered.
 void powerOn();
+bool sendPacket(const uint8_t p[4]);
 } // namespace usb_midi

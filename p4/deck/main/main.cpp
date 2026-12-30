@@ -36,6 +36,7 @@
 #include "audio_out.h"
 #include "deck_event.h"
 #include "dj2go.h"
+#include "kontrol_one.h"
 #include "xdj_midi.h"
 #include "library.h"
 #include "net.h"
@@ -147,6 +148,7 @@ static QueueHandle_t s_seekReq;     // float 0..1, overview needle search → au
 static TrackStream s_stream;        // deck A
 static dj2go::Decoder s_decoder;
 static xdj::Decoder s_xdj;
+static kontrol_one::Decoder s_kontrolOne;
 static wsola::Wsola s_wsola;        // ~40 KB, keep out of task stacks
 // Beat grid of the loaded track, double-buffered because the screen draws
 // from it too: the loader (or the test hook) fills the spare one and the audio
@@ -167,14 +169,16 @@ static void onMidiPacket(const uint8_t p[4])
 {
     if (s_midiLog) ESP_LOGI(TAG, "midi %02X %02X %02X %02X", p[0], p[1], p[2], p[3]);
     deck::Event ev[2];
-    int n = usb_midi::vendor() == 0x2B73 ? s_xdj.decodeUsbPacket(p, ev, 2)    // Pioneer XDJ, USB MIDI mode
-                                         : s_decoder.decodeUsbPacket(p, ev, 2);
+    const uint16_t vid = usb_midi::vendor();
+    int n = (vid == 0x2B73) ? s_xdj.decodeUsbPacket(p, ev, 2)          // Pioneer XDJ, USB MIDI mode
+          : (vid == 0x4A44) ? s_kontrolOne.decodeUsbPacket(p, ev, 2)   // DJ-Tech Kontrol One
+                            : s_decoder.decodeUsbPacket(p, ev, 2);     // Numark DJ2Go (Default)
     for (int i = 0; i < n; i++) {
         // Screen-only: toggled here, as the audio task mustn't take the LVGL lock.
         if (ev[i].type == deck::Type::MeterView) { if (ev[i].pressed) ui::togglePhaseView(); continue; }
         // DJ2Go pitch bend - is key lock; with a USB audio input it's THRU instead
         // (swap the timecode record for a real one without the touch screen).
-        if (ev[i].type == deck::Type::KeyLock && usb_midi::vendor() != 0x2B73 && usb_audio::inputActive()) {
+        if (ev[i].type == deck::Type::KeyLock && vid != 0x2B73 && vid != 0x4A44 && usb_audio::inputActive()) {
             if (ev[i].pressed) vinyl::toggleThru();
             continue;
         }
@@ -1227,6 +1231,46 @@ static void reporterTask(void*)
     }
 }
 
+static volatile uint32_t s_ledBits = 0; // Atomarer Austausch zwischen Core 1 (audio) und Core 0 (USB)
+
+static uint32_t packLedState(const Deck& d)
+{
+    uint32_t b = 0;
+    if (d.playing)                        b |= (1u << 0);
+    if (d.loaded && (!d.playing || d.previewing)) b |= (1u << 1); // CUE leuchtet bereit/aktiv
+    if (d.sync)                           b |= (1u << 2);
+    if (d.looping || d.loopInSet)         b |= (1u << 3);
+    if (d.keylock)                        b |= (1u << 4);
+    if (d.quantize)                       b |= (1u << 5);
+    if (d.slip)                           b |= (1u << 6);
+    if (d.reverse)                        b |= (1u << 7);
+    for (int i = 0; i < 8; i++) {
+        if (d.hot[i].set)                 b |= (1u << (8 + i));
+    }
+    return b;
+}
+
+static void ledTask(void*)
+{
+    for (;;) {
+        if (usb_midi::vendor() == 0x4A44) {
+            uint32_t b = s_ledBits;
+            kontrol_one::LedState st;
+            st.playing    = (b >> 0) & 1;
+            st.cued       = (b >> 1) & 1;
+            st.synced     = (b >> 2) & 1;
+            st.loopActive = (b >> 3) & 1;
+            st.keyLock    = (b >> 4) & 1;
+            st.quantize   = (b >> 5) & 1;
+            st.slip       = (b >> 6) & 1;
+            st.reverse    = (b >> 7) & 1;
+            st.hotCues    = (uint8_t)(b >> 8);
+            s_kontrolOne.syncLeds(st);
+        }
+        vTaskDelay(pdMS_TO_TICKS(50)); // 20 Hz, belastet USB kaum und reagiert sofort
+    }
+}
+
 static void audioTask(void*)
 {
     // Bring up I2S + codec from this task so the I2S interrupt lands on
@@ -1244,6 +1288,7 @@ static void audioTask(void*)
     r.t0 = tWrote;
 
     for (;;) {
+        s_ledBits = packLedState(d);
         deck::Event e;
         while (xQueueReceive(s_events, &e, 0) == pdTRUE) apply(d, e);
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -1702,6 +1747,7 @@ extern "C" void app_main(void)
     panel_gpio::begin(onUiEvent);                    // CUE/PLAY on GPIO 24/25, pitch pot on 22
     battery::begin();                                // after panel_gpio: they share ADC1 (no-op off the S3)
     xTaskCreatePinnedToCore(reporterTask, "report", 6144, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(ledTask, "leds", 2048, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore(serialKeysTask, "keys", 3072, nullptr, 2, nullptr, 0);
     ESP_LOGI(TAG, "memory free: internal %u KB (largest %u KB), PSRAM %u KB",
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
