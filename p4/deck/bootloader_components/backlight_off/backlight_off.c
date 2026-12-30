@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Dan Newcome
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The MSP4021's backlight is on whenever its LED pin isn't driven low, and
-// until the app initialises the panel its memory is blank, so it glows white
-// for the first seconds after power-on. Drive the pin low as soon as the
-// bootloader runs (~50 ms in); the app turns the light on with its splash.
-// GPIO 3 = board::LCD_BL (main/board.h).
+#include "sdkconfig.h"
 #include "esp_rom_gpio.h"
 #include "hal/gpio_ll.h"
 
+#if CONFIG_FREEDJ_BOARD_JC4880P443
+#define LCD_BL_GPIO 23
+#else
 #define LCD_BL_GPIO 3
+#endif
 
 void bootloader_hooks_include(void) {}
 

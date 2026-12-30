@@ -4,13 +4,14 @@ menu "freedj deck"
         prompt "Screen"
         default FREEDJ_SCREEN_4
         help
-            Which LCDwiki SPI module is on the header. Both use the same
-            14-pin wiring and FT6336 touch on I2C 0x38.
+            Which display module is fitted.
 
         config FREEDJ_SCREEN_4
-            bool "4 inch, 480x320, ST7796S (MSP4021 / MSP4031)"
+            bool "4 inch, 480x320, ST7796S (MSP4021 / MSP4031, SPI)"
         config FREEDJ_SCREEN_28
-            bool "2.8 inch, 320x240, ILI9341V (MSP2834, Hosyond)"
+            bool "2.8 inch, 320x240, ILI9341V (MSP2834, SPI)"
+        config FREEDJ_SCREEN_ST7701
+            bool "4.3 inch, 800x480, ST7701S (Guition JC4880P443, MIPI-DSI + GT911)"
     endchoice
 
     config FREEDJ_SCREEN_PREVIEW
@@ -22,4 +23,27 @@ menu "freedj deck"
             320x240. The pixel pitches are close (0.174 vs 0.180 mm), so this shows
             the 2.8 inch layout at almost its real size, touch included.
 
+    config FREEDJ_BOARD_JC4880P443
+        bool "Guition JC4880P443C_I_W board pinout (ESP32-P4 + C6)"
+        depends on IDF_TARGET_ESP32P4
+        default y if FREEDJ_SCREEN_ST7701
+        default n
+
+    config FREEDJ_NET_WIFI
+        bool "Use Wi-Fi (ESP-Hosted C6) instead of Ethernet"
+        depends on IDF_TARGET_ESP32P4
+        default y if FREEDJ_BOARD_JC4880P443
+        default n
+
+    config FREEDJ_WIFI_SSID
+        string "Wi-Fi SSID"
+        depends on FREEDJ_NET_WIFI
+        default ""
+
+    config FREEDJ_WIFI_PASSWORD
+        string "Wi-Fi Password"
+        depends on FREEDJ_NET_WIFI
+        default ""
+
 endmenu
+

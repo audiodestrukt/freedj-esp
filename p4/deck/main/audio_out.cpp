@@ -17,6 +17,7 @@ namespace audio_out {
 static const char* TAG = "audio";
 static esp_codec_dev_handle_t s_codec;
 static i2c_master_bus_handle_t s_bus;
+static i2s_chan_handle_t s_dacTx;
 
 static volatile uint32_t s_xruns;
 
@@ -90,6 +91,28 @@ bool begin(uint32_t rate, int volume)
     cbs.on_send_q_ovf = onSendOverflow;
     ESP_ERROR_CHECK(i2s_channel_register_event_callback(tx, &cbs, nullptr));
     ESP_ERROR_CHECK(i2s_channel_enable(tx));
+
+    // Optional external PCM5102A DAC on I2S_NUM_1 (no MCLK needed)
+    if constexpr (board::DAC_BCLK != GPIO_NUM_NC) {
+        i2s_chan_config_t dac_cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
+        dac_cc.auto_clear = true;
+        if (i2s_new_channel(&dac_cc, &s_dacTx, nullptr) == ESP_OK) {
+            i2s_std_config_t dac_sc = {};
+            dac_sc.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(rate);
+            dac_sc.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+            dac_sc.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+            dac_sc.gpio_cfg.bclk = board::DAC_BCLK;
+            dac_sc.gpio_cfg.ws   = board::DAC_WS;
+            dac_sc.gpio_cfg.dout = board::DAC_DOUT;
+            dac_sc.gpio_cfg.din  = I2S_GPIO_UNUSED;
+            if (i2s_channel_init_std_mode(s_dacTx, &dac_sc) == ESP_OK && i2s_channel_enable(s_dacTx) == ESP_OK) {
+                ESP_LOGI(TAG, "PCM5102A I2S_NUM_1 up: %lu Hz (BCK=%d, DOUT=%d, LCK=%d)",
+                         (unsigned long)rate, board::DAC_BCLK, board::DAC_DOUT, board::DAC_WS);
+            } else {
+                s_dacTx = nullptr;
+            }
+        }
+    }
 
     i2c_master_bus_config_t bc = {};
     bc.i2c_port = I2C_NUM_0;
@@ -190,6 +213,10 @@ void write(const int16_t* lr, size_t frames)
     // The speaker/line out always plays. A USB sound card, when plugged in
     // (e.g. an XDJ in control mode), gets a copy. I2S DMA paces the audio loop.
     if (usb_audio::active()) usb_audio::write(lr, frames);
+    if (s_dacTx) {
+        size_t written = 0;
+        i2s_channel_write(s_dacTx, lr, frames * 2 * sizeof(int16_t), &written, 0);
+    }
     esp_codec_dev_write(s_codec, (void*)lr, frames * 2 * sizeof(int16_t));
 }
 
